@@ -3157,6 +3157,19 @@ function pdfGeometry(opList,OPS){
       var k=s.cliente+'|'+s.sala+'|'+s.date.join(),it={x:x,s:s,g:g},b=by[k];
       if(!b||s.ver>b.s.ver||(s.ver===b.s.ver&&String(x.date)>String(b.x.date)))by[k]=it;
     });
+    /* v88: allestimento o prove prima dell'evento: se per questo giorno non c'è una scheda sicura, vale quella di un evento che comincia
+       entro i 3 giorni successivi, nella stessa sala e con il nome in comune (almeno due parole, se il nome della scheda ne ha più d'una) */
+    if(!Object.keys(by).some(function(k){return by[k].g===0})){
+      var fino=addDays(e.date,3);
+      (schItems||[]).forEach(function(x){
+        var s=schedaParse(x.name);if(!s||!s.sala||!e.sala||s.date.indexOf(e.date)>=0)return;
+        var primo=s.date[0];if(!(primo>e.date&&primo<=fino)||s.sala!==schCanon(e.sala))return;
+        var cw=schParole(s.cliente),nm=cw.filter(function(w){return pw.some(function(p){return schEq(p,w)})}).length;
+        if(!cw.length||nm<Math.min(2,cw.length))return;
+        var k=s.cliente+'|'+s.sala+'|'+s.date.join(),b=by[k];
+        if(!b||s.ver>b.s.ver||(s.ver===b.s.ver&&String(x.date)>String(b.x.date)))by[k]={x:x,s:s,g:0,dopo:true};
+      });
+    }
     Object.keys(by).forEach(function(k){out.push(by[k])});
     var certe=out.filter(function(i){return i.g===0});
     return (certe.length?certe:out).sort(function(a,b){return a.g-b.g});
@@ -3203,7 +3216,7 @@ function pdfGeometry(opList,OPS){
       '<div class="hint" style="margin:2px 0 0">'+esc(dLabel(e.date,{weekday:'long',day:'numeric',month:'long'}))+'</div>';
     $('scBody').innerHTML=m.map(function(i,k){
       var g=schDays(i.s.date);
-      return '<div class="agr"><span><b>'+esc(i.s.cliente||i.x.name)+'</b><small>'+esc(g)+(i.g===0?'':' · da verificare')+'</small></span><span id="scA'+k+'" style="display:flex;flex-direction:column;align-items:stretch;text-align:center"><button type="button" class="btn sm" data-sx="'+k+'">Scarica e apri</button></span></div>';
+      return '<div class="agr"><span><b>'+esc(i.s.cliente||i.x.name)+'</b><small>'+esc(g)+(i.dopo?' · scheda dell\'evento dei giorni successivi':(i.g===0?'':' · da verificare'))+'</small></span><span id="scA'+k+'" style="display:flex;flex-direction:column;align-items:stretch;text-align:center"><button type="button" class="btn sm" data-sx="'+k+'">Scarica e apri</button></span></div>';
     }).join('');
     $('ovSc').classList.add('on');
     if(m.length===1)schedaLoad(0);
@@ -3568,8 +3581,9 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=87,APP_DATE='2 dicembre 2026';
+  var APP_VERSION=88,APP_DATE='2 dicembre 2026';
   var APP_LOG=[
+    [88,'Schede evento: per allestimenti e prove, se quel giorno non c\'è una scheda, l\'app propone quella dell\'evento dei 3 giorni successivi nella stessa sala e con lo stesso nome'],
     [87,'Report mensile: il pulsante «Manda il report del mese al Drive» si attiva solo a mese finito e con tutti i turni confermati; altrimenti l\'app dice perché e quali turni mancano'],
     [86,'Verifica aggiornamenti: se ci sono più convocazioni da importare, premendo Importa su ciascuna i turni si accumulano nell\'anteprima (il tasto diventa verde «✓ Pronta») e si importano tutti insieme con un solo tocco'],
     [85,'Report mensile: nel foglio per la consulente compaiono solo ferie, malattia e 104 (non giorni liberi e permessi); il 104 è scritto come testo e non più come un numero di ore'],
