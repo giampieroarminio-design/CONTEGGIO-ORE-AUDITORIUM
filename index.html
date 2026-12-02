@@ -436,6 +436,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     <button class="btn full" id="rCal">Aggiungi i turni al calendario</button>
     <button class="btn full" id="rRep">Manda il report del mese al Drive</button>
   </div>
+  <p class="hint" id="rRepInfo"></p>
 </div></div>
 
 <!-- Modifica assenza -->
@@ -998,7 +999,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     fr.rows.forEach(function(x){if(x.min)L.push('  '+x.date.slice(8,10)+'/'+x.date.slice(5,7)+' '+x.name+': '+fmt(x.min))});
     return L.join('\n');
   }
-  $('report').onclick=function(){$('rTxt').value=reportText();$('ovR').classList.add('on')};
+  $('report').onclick=function(){$('rTxt').value=reportText();repUi();$('ovR').classList.add('on')};
   $('rClose').onclick=function(){$('ovR').classList.remove('on')};
   function copyFrom(el){
     el.focus();el.select();el.setSelectionRange(0,999999);
@@ -1038,25 +1039,41 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   /* report mensile per la consulente (v83): le ore effettive di ogni giorno del mese, dai turni confermati, nel foglio «Report ore mensili» del Drive della casella */
   var ABSC={ferie:'F',malattia:'M',l104:'104'};   // alla consulente servono solo ferie, malattia e 104 (non i giorni liberi o i permessi concordati)
   function repData(k){
-    var days={},abs={},fest=[],y=+k.slice(0,4),m=+k.slice(5,7),n=new Date(y,m,0).getDate(),nc=0;
+    var days={},abs={},fest=[],y=+k.slice(0,4),m=+k.slice(5,7),n=new Date(y,m,0).getDate();
     S.entries.forEach(function(e){
-      if(mkey(e.date)!==k)return;
-      if(!conf(e)){nc++;return}
+      if(mkey(e.date)!==k||!conf(e))return;
       var d=dur(e);if(d>0)days[e.date]=(days[e.date]||0)+d;
     });
     (S.abs||[]).forEach(function(a){if(mkey(a.date)===k&&ABSC[a.type])abs[a.date]=ABSC[a.type]});
     for(var d=1;d<=n;d++){var x=ds(y,m,d);if(holidayName(x))fest.push(x)}
     var f=festive(k);
-    return {nc:nc,rep:{m:k,c:(S.settings.surname||'').trim().toUpperCase(),days:days,abs:abs,fest:fest,tot:workedIn(k),hol:f.hol,sun:f.sun,cr:absMonth(k).cr}};
+    return {rep:{m:k,c:(S.settings.surname||'').trim().toUpperCase(),days:days,abs:abs,fest:fest,tot:workedIn(k),hol:f.hol,sun:f.sun,cr:absMonth(k).cr}};
+  }
+  /* v87: il report si manda solo a mese finito e con tutti i turni del mese confermati, per non mandare un file incompleto */
+  function repCheck(k){
+    if(mkey(todayStr())<=k){
+      var y=+k.slice(0,4),m=+k.slice(5,7),nx=m===12?(y+1)+'-01':y+'-'+pad(m+1);
+      return {ok:false,msg:'Il report di '+monthLabel(k).toLowerCase()+' si potrà mandare a mese finito, dal 1° '+monthLabel(nx).toLowerCase()+'.'};
+    }
+    var l=S.entries.filter(function(e){return mkey(e.date)===k&&(!conf(e)||!e.end)}).sort(function(a,b){return (a.date+a.start)<(b.date+b.start)?-1:1});
+    if(l.length){
+      return {ok:false,msg:'Report non ancora inviabile: '+(l.length===1?'c\'è 1 turno':'ci sono '+l.length+' turni')+' da sistemare ('+l.map(function(e){return e.date.slice(8,10)+'/'+e.date.slice(5,7)+' '+e.start+(conf(e)?' senza orario di fine':' da confermare')}).join(', ')+'). Confermali, oppure eliminali se non li hai fatti.'};
+    }
+    return {ok:true,msg:'Mese finito e turni tutti confermati: puoi mandare il report.'};
+  }
+  function repUi(){
+    var c=repCheck(view),b=$('rRep');
+    b.disabled=!c.ok;b.style.opacity=c.ok?'':'.5';$('rRepInfo').textContent=c.msg;
   }
   $('rRep').onclick=function(){
+    var ck=repCheck(view);if(!ck.ok){repUi();toast(ck.msg);return}
     if(!(S.settings.surname||'').trim()){toast('Scrivi prima il tuo cognome nelle impostazioni');return}
     if(!agLink){toast('Questa app non ha l\'indirizzo dello script della casella');return}
     var r=repData(view);
     toast('Invio del report di '+monthLabel(view)+'…');
     agCall('action=segnala&r='+encodeURIComponent(JSON.stringify([{id:'report',rep:r.rep}])),70000).then(function(x){
       if(!x||!x.ok||typeof x.n!=='number')throw new Error('risposta');
-      toast('Report di '+monthLabel(view)+' mandato ('+fmt(r.rep.tot)+' ore'+(r.nc?'; '+r.nc+(r.nc===1?' turno ancora da confermare non è incluso':' turni ancora da confermare non sono inclusi'):'')+')');
+      toast('Report di '+monthLabel(view)+' mandato ('+fmt(r.rep.tot)+' ore)');
     }).catch(function(e){toast(e&&e.message==='risposta'?'Lo script non ha scritto il report: va aggiornato (Nuova versione)':'Report non mandato: nessuna risposta dallo script. Riprova')});
   };
   $('rShare').onclick=function(){
@@ -3551,8 +3568,9 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=86,APP_DATE='21 novembre 2026';
+  var APP_VERSION=87,APP_DATE='2 dicembre 2026';
   var APP_LOG=[
+    [87,'Report mensile: il pulsante «Manda il report del mese al Drive» si attiva solo a mese finito e con tutti i turni confermati; altrimenti l\'app dice perché e quali turni mancano'],
     [86,'Verifica aggiornamenti: se ci sono più convocazioni da importare, premendo Importa su ciascuna i turni si accumulano nell\'anteprima (il tasto diventa verde «✓ Pronta») e si importano tutti insieme con un solo tocco'],
     [85,'Report mensile: nel foglio per la consulente compaiono solo ferie, malattia e 104 (non giorni liberi e permessi); il 104 è scritto come testo e non più come un numero di ore'],
     [84,'Google Calendar: se Google rifiuta qualche turno, l\'app va avanti con gli altri e dice quale turno e perché (calendario eliminato, troppe richieste, dato non valido)'],
