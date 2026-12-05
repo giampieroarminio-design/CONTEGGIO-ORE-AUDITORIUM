@@ -589,6 +589,16 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   </div>
 </div></div>
 
+<!-- Promemoria report mensile -->
+<div class="ov" id="ovRp"><div class="sheet">
+  <h2 id="rpTitle"></h2>
+  <div id="rpBody" style="line-height:1.5"></div>
+  <div class="act">
+    <button class="btn" id="rpLater">Più tardi</button>
+    <button class="btn pri" id="rpGo"></button>
+  </div>
+</div></div>
+
 <!-- Squadra -->
 <div class="ov" id="ovQ"><div class="sheet">
   <div class="shd"><div id="qHead"></div><button type="button" class="xb" id="qX" aria-label="Chiudi la squadra">✕</button></div>
@@ -1049,32 +1059,65 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     var f=festive(k);
     return {rep:{m:k,c:(S.settings.surname||'').trim().toUpperCase(),days:days,abs:abs,fest:fest,tot:workedIn(k),hol:f.hol,sun:f.sun,cr:absMonth(k).cr}};
   }
-  /* v87: il report si manda solo a mese finito e con tutti i turni del mese confermati, per non mandare un file incompleto */
+  /* v87/v89: il report si manda solo dal 1° al 4 del mese successivo e con tutti i turni del mese confermati, per non mandare un file incompleto */
+  var REP_FINO=4;
+  function repNext(k){var y=+k.slice(0,4),m=+k.slice(5,7);return m===12?(y+1)+'-01':y+'-'+pad(m+1)}
+  function repPrev(k){var y=+k.slice(0,4),m=+k.slice(5,7);return m===1?(y-1)+'-12':y+'-'+pad(m-1)}
+  function repSent(k){return (S.settings.repSent||{})[k]||''}
+  function repDaFare(k){
+    return S.entries.filter(function(e){return mkey(e.date)===k&&(!conf(e)||!e.end)}).sort(function(a,b){return (a.date+a.start)<(b.date+b.start)?-1:1});
+  }
+  function repElenco(l){return l.map(function(e){return e.date.slice(8,10)+'/'+e.date.slice(5,7)+' '+e.start+(conf(e)?' senza orario di fine':' da confermare')}).join(', ')}
   function repCheck(k){
-    if(mkey(todayStr())<=k){
-      var y=+k.slice(0,4),m=+k.slice(5,7),nx=m===12?(y+1)+'-01':y+'-'+pad(m+1);
-      return {ok:false,msg:'Il report di '+monthLabel(k).toLowerCase()+' si potrà mandare a mese finito, dal 1° '+monthLabel(nx).toLowerCase()+'.'};
-    }
-    var l=S.entries.filter(function(e){return mkey(e.date)===k&&(!conf(e)||!e.end)}).sort(function(a,b){return (a.date+a.start)<(b.date+b.start)?-1:1});
-    if(l.length){
-      return {ok:false,msg:'Report non ancora inviabile: '+(l.length===1?'c\'è 1 turno':'ci sono '+l.length+' turni')+' da sistemare ('+l.map(function(e){return e.date.slice(8,10)+'/'+e.date.slice(5,7)+' '+e.start+(conf(e)?' senza orario di fine':' da confermare')}).join(', ')+'). Confermali, oppure eliminali se non li hai fatti.'};
-    }
-    return {ok:true,msg:'Mese finito e turni tutti confermati: puoi mandare il report.'};
+    var oggi=todayStr(),nx=repNext(k),quando='dal 1° al '+REP_FINO+' '+monthLabel(nx).toLowerCase(),nome=monthLabel(k).toLowerCase();
+    if(mkey(oggi)<=k)return {ok:false,msg:'Il report di '+nome+' si potrà mandare a mese finito, '+quando+'.'};
+    if(mkey(oggi)!==nx||+oggi.slice(8,10)>REP_FINO)return {ok:false,scaduto:true,msg:'Il termine per mandare il report di '+nome+' è scaduto: si poteva '+quando+'.'};
+    var l=repDaFare(k);
+    if(l.length)return {ok:false,msg:'Report non ancora inviabile: '+(l.length===1?'c\'è 1 turno':'ci sono '+l.length+' turni')+' da sistemare ('+repElenco(l)+'). Confermali, oppure eliminali se non li hai fatti.'};
+    var g=repSent(k);
+    if(g)return {ok:true,msg:'Report già mandato il '+g.slice(8,10)+'/'+g.slice(5,7)+'. Se hai corretto qualcosa puoi rimandarlo entro il '+REP_FINO+'.'};
+    return {ok:true,msg:'Turni tutti confermati: puoi mandare il report entro il '+REP_FINO+' '+monthLabel(nx).toLowerCase()+'.'};
   }
   function repUi(){
     var c=repCheck(view),b=$('rRep');
     b.disabled=!c.ok;b.style.opacity=c.ok?'':'.5';$('rRepInfo').textContent=c.msg;
   }
-  $('rRep').onclick=function(){
-    var ck=repCheck(view);if(!ck.ok){repUi();toast(ck.msg);return}
+  function repSend(k){
+    var ck=repCheck(k);if(!ck.ok){toast(ck.msg);return}
     if(!(S.settings.surname||'').trim()){toast('Scrivi prima il tuo cognome nelle impostazioni');return}
     if(!agLink){toast('Questa app non ha l\'indirizzo dello script della casella');return}
-    var r=repData(view);
-    toast('Invio del report di '+monthLabel(view)+'…');
+    var r=repData(k);
+    toast('Invio del report di '+monthLabel(k)+'…');
     agCall('action=segnala&r='+encodeURIComponent(JSON.stringify([{id:'report',rep:r.rep}])),70000).then(function(x){
       if(!x||!x.ok||typeof x.n!=='number')throw new Error('risposta');
-      toast('Report di '+monthLabel(view)+' mandato ('+fmt(r.rep.tot)+' ore)');
+      if(!S.settings.repSent)S.settings.repSent={};
+      S.settings.repSent[k]=todayStr();save();
+      if($('ovR').classList.contains('on'))repUi();
+      toast('Report di '+monthLabel(k)+' mandato ('+fmt(r.rep.tot)+' ore)');
     }).catch(function(e){toast(e&&e.message==='risposta'?'Lo script non ha scritto il report: va aggiornato (Nuova versione)':'Report non mandato: nessuna risposta dallo script. Riprova')});
+  }
+  $('rRep').onclick=function(){repUi();repSend(view)};
+  /* v89: dal 1° al 4 l'app ricorda di mandare il report del mese appena finito, a ogni apertura, finché non è stato mandato */
+  var rpMese='';
+  function repPop(){
+    var oggi=todayStr(),k=repPrev(mkey(oggi));
+    if(+oggi.slice(8,10)>REP_FINO||repSent(k)||!agLink)return;
+    if(!(S.settings.surname||'').trim()||!S.settings.surnameOk)return;
+    var haDati=S.entries.some(function(e){return mkey(e.date)===k})||(S.abs||[]).some(function(a){return mkey(a.date)===k&&ABSC[a.type]});
+    if(!haDati||document.querySelector('.ov.on'))return;
+    var l=repDaFare(k),nome=monthLabel(k).toLowerCase();
+    rpMese=k;
+    $('rpTitle').textContent='Manda il report di '+nome;
+    $('rpBody').innerHTML='<p>Il mese è finito: il report delle ore va mandato <b>entro il '+REP_FINO+' '+esc(monthLabel(mkey(oggi)).toLowerCase())+'</b>.</p>'+
+      (l.length?'<p>Prima '+(l.length===1?'c\'è 1 turno':'ci sono '+l.length+' turni')+' da sistemare: '+esc(repElenco(l))+'. Confermali, oppure eliminali se non li hai fatti.</p>':'<p>I turni del mese sono tutti confermati.</p>');
+    $('rpGo').textContent=l.length?'Vai ai turni':'Invia il report';
+    $('ovRp').classList.add('on');
+  }
+  $('rpLater').onclick=function(){$('ovRp').classList.remove('on')};
+  $('rpGo').onclick=function(){
+    $('ovRp').classList.remove('on');
+    if(repDaFare(rpMese).length){view=rpMese;render();return}
+    repSend(rpMese);
   };
   $('rShare').onclick=function(){
     if(navigator.share){navigator.share({title:'Ore lavorate',text:$('rTxt').value}).catch(function(){})}
@@ -3388,7 +3431,7 @@ function pdfGeometry(opList,OPS){
     }catch(e){}
     try{agFile=localStorage.getItem(AG_LINK)||''}catch(e){}
     agSet();agUi();try{wInfo()}catch(e){}   // il riquadro del giorno già disegnato non sapeva ancora dell'indirizzo: lo ridisegna
-    if(typeof fetch!=='function'){if(agLink){agAuto().then(schAuto)}return}
+    if(typeof fetch!=='function'){if(agLink){repPop();agAuto().then(schAuto)}return}
     fetch('aggiornamenti.txt?'+Date.now(),{cache:'no-store'}).then(function(r){
       if(r.status===404){agFile='';try{localStorage.removeItem(AG_LINK)}catch(e){}return null}
       if(!r.ok)throw new Error('rete');
@@ -3398,7 +3441,7 @@ function pdfGeometry(opList,OPS){
       var l=String(t||'').split(/\r?\n/).map(function(x){return x.trim()}).filter(Boolean)[0]||'';
       if(/^https:\/\/[^\s]+$/i.test(l)){agFile=l;try{localStorage.setItem(AG_LINK,l)}catch(e){}}
       else{agFile='';try{localStorage.removeItem(AG_LINK)}catch(e){}}
-    }).catch(function(){}).then(function(){agSet();agUi();try{wInfo()}catch(e){}if(agLink){agAuto().then(schAuto)}});
+    }).catch(function(){}).then(function(){agSet();agUi();try{wInfo()}catch(e){}if(agLink){repPop();agAuto().then(schAuto)}});
   }
   function agAuto(){
     var last=0;try{last=+localStorage.getItem(AG_AT)||0}catch(e){}
@@ -3581,8 +3624,9 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=88,APP_DATE='2 dicembre 2026';
+  var APP_VERSION=89,APP_DATE='5 dicembre 2026';
   var APP_LOG=[
+    [89,'Report mensile: si può mandare solo dal 1° al 4 del mese successivo; in quei giorni, a ogni apertura, un promemoria chiede di mandarlo finché non è stato mandato'],
     [88,'Schede evento: per allestimenti e prove, se quel giorno non c\'è una scheda, l\'app propone quella dell\'evento dei 3 giorni successivi nella stessa sala e con lo stesso nome'],
     [87,'Report mensile: il pulsante «Manda il report del mese al Drive» si attiva solo a mese finito e con tutti i turni confermati; altrimenti l\'app dice perché e quali turni mancano'],
     [86,'Verifica aggiornamenti: se ci sono più convocazioni da importare, premendo Importa su ciascuna i turni si accumulano nell\'anteprima (il tasto diventa verde «✓ Pronta») e si importano tutti insieme con un solo tocco'],
@@ -3949,7 +3993,7 @@ function pdfGeometry(opList,OPS){
   try{pruneCrew()}catch(e){}
   (function(){var ch=false;S.entries.forEach(function(e){if(e.sala){var n=salaName(e.sala);if(n!==e.sala){e.sala=n;ch=true}}});if(ch)save()})();
   /* app riaperta dopo ore senza ricaricare la pagina: i controlli automatici (3 ore) ripartono */
-  document.addEventListener('visibilitychange',function(){if(!document.hidden&&agLink)agAuto().then(schAuto)});
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&agLink){repPop();agAuto().then(schAuto)}});
   render();showBanner();agInit();handleLink();setTimeout(function(){shSync();shFlush();gcQueue()},2500);
 })();
 </script>
