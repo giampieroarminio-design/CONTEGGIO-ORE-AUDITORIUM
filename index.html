@@ -280,6 +280,7 @@ details{margin-top:16px}summary{cursor:pointer;font-weight:600;color:var(--mute)
 .chgt{color:var(--sun);font-weight:800;font-size:13px}
 .stb.chgb{background:var(--card);border:3px solid var(--sun)}
 .okb{margin-right:14px;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--acc);background:none;color:var(--acc);font-weight:600;font-size:14px}
+.okb:disabled{opacity:.45}
 .okb:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .addday{display:block;width:100%;text-align:left;background:none;border:0;color:var(--acc);font-weight:600;font-size:14px;padding:4px 16px 12px;min-height:40px}
 .empty{padding:26px 18px;color:var(--mute);text-align:center}
@@ -691,6 +692,26 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     return d;
   }
   function conf(e){return e.confirmed!==false}
+  /* v91: un turno previsto si può confermare solo quando il suo orario è finito (se finisce dopo la mezzanotte, il giorno dopo) */
+  function finito(e){
+    var s=e.start||e.ps,f=e.end||e.pe,d=e.date;
+    if(!f)return Date.now()>=new Date(addDays(d,1)+'T00:00:00').getTime();
+    if(s&&f<=s)d=addDays(d,1);
+    return Date.now()>=new Date(d+'T'+f+':00').getTime();
+  }
+  /* v92: con una prolunga inserita (fine più tardi o inizio prima del previsto) non si aspetta la fine dell'orario allungato: basta che il turno sia cominciato */
+  function prolungato(e){return !!(e.ps&&e.pe&&e.start&&e.end)&&(diffMin(e.end,e.pe)>0||diffMin(e.start,e.ps)<0)}
+  function confermabile(e){return finito(e)||(prolungato(e)&&Date.now()>=new Date(e.date+'T'+e.start+':00').getTime())}
+  function confTxt(e){var f=e.end||e.pe;return confermabile(e)?'Conferma':'Conferma a fine turno'+(f?' ('+f+')':'')}
+  function confBtn(e){return '<button type="button" class="okb" data-ok="'+e.id+'"'+(confermabile(e)?'':' disabled')+'>'+confTxt(e)+'</button>'}
+  function confTick(){
+    [].forEach.call(document.querySelectorAll('.okb'),function(b){
+      var id=b.getAttribute('data-ok'),e=S.entries.find(function(q){return q.id===id});
+      if(e){b.disabled=!confermabile(e);b.textContent=confTxt(e)}
+    });
+  }
+  /* turno previsto che hai ritoccato tu: una nuova convocazione non lo sostituisce da sola */
+  function mio(e){return !!(e.cm||e.vx||!e.end||e.note)}
   /* --- calendario festivo italiano --- */
   var hcache={};
   function easter(y){
@@ -816,7 +837,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
         if(e.note)other.push(e.note);
         var right=dm==null?'<span class="h open">in corso</span>':'<span class="h num'+(isSun(e.date)?' sunv':'')+(vi?' '+vi.cls:'')+'">'+fmt(dm)+'</span>';
         return '<div class="rw'+(isP?' plan':'')+'"><button class="row" data-id="'+e.id+'">'+
-          '<span class="t num">'+e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(other.length?'<small>'+esc(other.join(' · '))+'</small>':'')+sub.join('')+'</span>'+right+'</button></div>'+(isP?'<div class="rcf"><button type="button" class="okb" data-ok="'+e.id+'">Conferma</button></div>':'');
+          '<span class="t num">'+e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(other.length?'<small>'+esc(other.join(' · '))+'</small>':'')+sub.join('')+'</span>'+right+'</button></div>'+(isP?'<div class="rcf">'+confBtn(e)+'</div>':'');
       }).join('');
       return '<div class="day"><div class="dh"><span class="d'+(isSun(date)||holidayName(date)?' sunv':'')+'">'+wd+' '+d.getDate()+(holidayName(date)?' <small style="font-weight:600">· festivo · '+esc(holidayName(date))+'</small>':'')+'</span>'+
         (nc>1?'<span class="dt num">Totale '+fmt(tot)+'</span>':'')+'</div>'+rows+
@@ -828,10 +849,12 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   var cur=null,delArmed=false;
   function openE(e){
     cur=e;delArmed=false;
-    $('eTitle').textContent=!e.id?'Nuovo turno':(e.confirmed===false?'Conferma turno':'Modifica turno');
+    var presto=!!e.id&&e.confirmed===false&&!confermabile(e);
+    $('eTitle').textContent=!e.id?'Nuovo turno':(e.confirmed===false?(presto?'Turno previsto':'Conferma turno'):'Modifica turno');
     var pl=$('ePlan');
     if(e.ps){pl.style.display='';pl.textContent='Da convocazione: '+e.ps+' – '+e.pe+'. Se il turno è cambiato (anche a voce, o con uno scambio) scrivi gli orari che hai fatto: resterà segnato come cambiato rispetto alla convocazione.'}
     else pl.style.display='none';
+    if(presto){pl.style.display='';pl.textContent=(e.ps?'Da convocazione: '+e.ps+' – '+e.pe+'. ':'')+'Puoi modificarlo, ma resta «previsto»: potrai confermarlo a fine turno.'}
     $('eDate').value=e.date;buildT('eStart',false);buildT('eEnd',true);setT('eStart',e.start||'08:00');setT('eEnd',e.end||'');
     $('ePlace').value=e.place||'Auditorium';$('eNote').value=e.note||'';
     $('eSala').value=e.sala||'';
@@ -869,10 +892,12 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     if(cur.crew)rec.crew=cur.crew;
     if(cur.others)rec.others=cur.others;
     if(cur.evento)rec.evento=cur.evento;
+    var presto=!!cur.id&&cur.confirmed===false&&!confermabile(rec);
+    if(presto){rec.confirmed=false;if(cur.pdfAt)rec.pdfAt=cur.pdfAt;if(cur.chg)rec.chg=cur.chg}
     function commit(){
       var i=S.entries.findIndex(function(x){return x.id===rec.id});
       if(i>=0)S.entries[i]=rec;else S.entries.push(rec);
-      save();view=mkey(date);closeE();render();toast('Turno salvato');
+      save();view=mkey(date);closeE();render();toast(presto?'Turno salvato: potrai confermarlo a fine turno':'Turno salvato');
     }
     var old=cur.id?S.entries.find(function(x){return x.id===cur.id}):null;
     var ab=absOn(date);
@@ -903,6 +928,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     var ok=ev.target.closest('.okb');
     if(ok){
       var id=ok.getAttribute('data-ok'),x=S.entries.find(function(q){return q.id===id});
+      if(x&&!confermabile(x)){confTick();toast('Potrai confermarlo a fine turno');return}
       if(x){x.confirmed=true;save();render();toast('Turno confermato')}
       return;
     }
@@ -1519,7 +1545,7 @@ function pdfGeometry(opList,OPS){
   function slotTxt(e){return e.start+' – '+(e.end||'…')+(conf(e)?' (confermato)':' (previsto)')}
 
   /* confronta i turni trovati con quelli già presenti nell'app */
-  function isPl(e){return e.confirmed===false&&!!(e.ps||e.pdfAt)}
+  function isPl(e){return e.confirmed===false&&!!(e.ps||e.pdfAt)&&!mio(e)}
   function followsPlan(m){return m.confirmed!==false&&!!(m.ps&&m.pe)&&m.date>=todayStr()&&m.start===m.ps&&m.end===m.pe}
   function defAct(m){
     if(!(m.ps&&m.pe))return 'add';
@@ -1584,7 +1610,7 @@ function pdfGeometry(opList,OPS){
       if(!inR[e.date])return;
       if(pdfAt&&e.pdfAt&&e.pdfAt>pdfAt)vInfo.older=true;
       if(matched[e.id]||!(e.ps&&e.pe))return;
-      var planned=e.confirmed===false;
+      var planned=e.confirmed===false&&!mio(e);
       if(!planned&&!e.pdfAt)return;
       var reason=(struck||[]).some(function(x){return x.date===e.date&&((x.ps===e.ps&&x.pe===e.pe)||(x.ps===e.start&&x.pe===e.end))})?'sbarrato':'assente';
       var newer=!!(pdfAt&&e.pdfAt&&e.pdfAt>pdfAt);
@@ -1601,7 +1627,7 @@ function pdfGeometry(opList,OPS){
     vlist.forEach(function(v){
       var e=v.e,rm=v.planned&&!v.newer;
       h+='<div class="pi"><span class="num">'+fmtDay(e.date)+' &nbsp; '+e.start+' – '+e.end+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+'</span>'+
-        '<small class="rs">'+(v.reason==='sbarrato'?'Sbarrato nel PDF':'Non più presente nel PDF')+(rm?' · lo tolgo':(v.planned?'':' · già confermato, lo tengo'))+(v.newer?' · importato da un PDF più recente, lo tengo':'')+'</small></div>';
+        '<small class="rs">'+(v.reason==='sbarrato'?'Sbarrato nel PDF':'Non più presente nel PDF')+(rm?' · lo tolgo':(v.planned?'':(v.e.confirmed===false?' · modificato da te, lo tengo':' · già confermato, lo tengo')))+(v.newer?' · importato da un PDF più recente, lo tengo':'')+'</small></div>';
     });
     return h+'</div>';
   }
@@ -2271,7 +2297,7 @@ function pdfGeometry(opList,OPS){
         h+='<div class="vres">Ore effettive: <b class="num">'+fmt(nd)+'</b> · '+(dd===0?'come previsto':'<b class="num '+(dd>0?'vorg':'vneg')+'">'+fmtS(dd)+'</b> rispetto al previsto')+'</div>';
       }
       h+='<label for="vNote">Motivo (facoltativo)</label><input type="text" id="vNote" value="'+esc(vSel.note)+'" placeholder="es. fine montaggio, cambio palco">';
-      if(!conf(e))h+='<label class="chk"><input type="checkbox" id="vConf"'+(vSel.conf?' checked':'')+'> Segna anche il turno come confermato</label>';
+      if(!conf(e))h+=confermabile({date:e.date,start:ns,end:ne,ps:b[0],pe:b[1]})?'<label class="chk"><input type="checkbox" id="vConf"'+(vSel.conf?' checked':'')+'> Segna anche il turno come confermato</label>':'<p class="hint">Il turno resta previsto: potrai confermarlo a fine turno.</p>';
       h+='<div class="act"><button type="button" class="btn" data-act="reset">Torna al previsto</button><button type="button" class="btn pri" data-act="save">Salva variazione</button></div>';
     }
     $('vForm').innerHTML=segCard()+h;
@@ -2296,7 +2322,7 @@ function pdfGeometry(opList,OPS){
     e.vnote=(vSel.note||'').trim();
     if(vSel.dS||vSel.dE)e.vx={s:vSel.dS,e:vSel.dE};else delete e.vx;   /* resta anche se arriva una nuova convocazione */
     delete e.cm;
-    if(vSel.conf&&!conf(e))e.confirmed=true;
+    if(vSel.conf&&!conf(e)&&confermabile(e))e.confirmed=true;
     segSyncProlunga(e);
     save();selectEntry(e);render();toast('Variazione salvata');
   }
@@ -3659,8 +3685,10 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=90,APP_DATE='5 dicembre 2026';
+  var APP_VERSION=92,APP_DATE='5 dicembre 2026';
   var APP_LOG=[
+    [92,'Prolunga: se inserisci una prolunga puoi confermare il turno subito, senza aspettare la fine dell\'orario allungato'],
+    [91,'Un turno previsto si può confermare solo quando il suo orario è finito: prima il pulsante è spento; puoi modificarlo, ma resta previsto'],
     [90,'Ruota dei giorni: tenendo premuto circa un secondo e mezzo su un giorno si vedono tutte le schede tecniche di quella giornata, sala per sala'],
     [89,'Report mensile: si può mandare solo dal 1° al 4 del mese successivo; in quei giorni, a ogni apertura, un promemoria chiede di mandarlo finché non è stato mandato'],
     [88,'Schede evento: per allestimenti e prove, se quel giorno non c\'è una scheda, l\'app propone quella dell\'evento dei 3 giorni successivi nella stessa sala e con lo stesso nome'],
@@ -3801,7 +3829,7 @@ function pdfGeometry(opList,OPS){
       var other=[];if(e.place&&e.place!=='Auditorium')other.push(e.place);if(e.note)other.push(e.note);
       var right=dm==null?'<span class="h open">in corso</span>':'<span class="h num'+(vi?' '+vi.cls:'')+'">'+fmt(dm)+'</span>';
       var acts=(e.crew&&e.crew.length?'<button type="button" class="sqb" data-sq="'+e.id+'">Squadra</button>':'')+(e.evento?'<button type="button" class="evb" data-ev="'+e.id+'">Evento</button>':'')+schedaBtn(e);
-      h+='<div class="rw'+(isP?' plan':'')+'"><button class="row" data-id="'+e.id+'"><span class="t num">'+e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(other.length?'<small>'+esc(other.join(' · '))+'</small>':'')+sub.join('')+'</span>'+right+'</button></div>'+((acts||isP)&&list.length>1?'<div class="acap">Turno '+e.start+' – '+(e.end||'…')+'</div>':'')+(isP?'<div class="rcf"><button type="button" class="okb" data-ok="'+e.id+'">Conferma</button></div>':'')+(acts?'<div class="acts">'+acts+'</div>':'');
+      h+='<div class="rw'+(isP?' plan':'')+'"><button class="row" data-id="'+e.id+'"><span class="t num">'+e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(other.length?'<small>'+esc(other.join(' · '))+'</small>':'')+sub.join('')+'</span>'+right+'</button></div>'+((acts||isP)&&list.length>1?'<div class="acap">Turno '+e.start+' – '+(e.end||'…')+'</div>':'')+(isP?'<div class="rcf">'+confBtn(e)+'</div>':'')+(acts?'<div class="acts">'+acts+'</div>':'');
     });
     m.a.forEach(function(a){
       h+='<div class="rw"><span class="t" style="padding:12px 16px;color:var(--acc);font-weight:700;display:block">Assenza concordata · '+esc(ABS[a.type])+(a.count&&a.min?' <small style="font-weight:600;color:var(--mute)">conteggiata '+fmt(a.min)+'</small>':'')+'</span></div>';
@@ -4044,7 +4072,8 @@ function pdfGeometry(opList,OPS){
   try{pruneCrew()}catch(e){}
   (function(){var ch=false;S.entries.forEach(function(e){if(e.sala){var n=salaName(e.sala);if(n!==e.sala){e.sala=n;ch=true}}});if(ch)save()})();
   /* app riaperta dopo ore senza ricaricare la pagina: i controlli automatici (3 ore) ripartono */
-  document.addEventListener('visibilitychange',function(){if(!document.hidden&&agLink){repPop();agAuto().then(schAuto)}});
+  setInterval(confTick,30000);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)confTick();if(!document.hidden&&agLink){repPop();agAuto().then(schAuto)}});
   render();showBanner();agInit();handleLink();setTimeout(function(){shSync();shFlush();gcQueue()},2500);
 })();
 </script>
