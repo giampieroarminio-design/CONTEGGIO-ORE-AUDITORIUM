@@ -185,6 +185,7 @@ details{margin-top:16px}summary{cursor:pointer;font-weight:600;color:var(--mute)
 .whl{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 8px 12px;margin:0 0 14px}
 .dwh{position:relative;width:100%;touch-action:pan-y;cursor:grab;overflow:hidden;outline:none;-webkit-user-select:none;user-select:none}
 .dwh:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:12px}
+.dwh{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .dn{position:absolute;left:0;top:0;width:40px;height:40px;border-radius:50%;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;will-change:transform,opacity}
 .dn .dw{font-size:11px;color:var(--mute);font-weight:600}
 .dn .dd{font-size:15px;font-weight:700;color:var(--ink)}
@@ -3264,6 +3265,40 @@ function pdfGeometry(opList,OPS){
     $('ovSc').classList.add('on');
     if(m.length===1)schedaLoad(0);
   }
+  var SCH_NOMI={SC:'Sala Santa Cecilia',SI:'Sala Sinopoli',PE:'Sala Petrassi',TS:'Teatro Studio',CDJ:'Casa del Jazz',CAV:'Cavea'},SCH_ORD=['SC','SI','PE','TS','CAV','CDJ'];
+  function schedeDelGiorno(d){
+    var by={};
+    (schItems||[]).forEach(function(x){
+      var s=schedaParse(x.name);if(!s||s.date.indexOf(d)<0)return;
+      var k=s.cliente+'|'+s.sala+'|'+s.date.join(),b=by[k];
+      if(!b||s.ver>b.s.ver||(s.ver===b.s.ver&&String(x.date)>String(b.x.date)))by[k]={x:x,s:s,g:0};
+    });
+    function pos(i){var n=SCH_ORD.indexOf(i.s.sala);return n<0?99:n}
+    return Object.keys(by).map(function(k){return by[k]}).sort(function(a,b){return pos(a)-pos(b)||(a.s.cliente<b.s.cliente?-1:1)});
+  }
+  var sgDay='';
+  function sgDraw(){
+    var d=sgDay,m=schedeDelGiorno(d),sala=null;docList=m;
+    $('scHead').innerHTML='<div style="font-size:18px;font-weight:800">Schede del giorno</div>'+
+      '<div class="hint" style="margin:2px 0 0">'+esc(dLabel(d,{weekday:'long',day:'numeric',month:'long'}))+' · tutte le sale</div>';
+    var h=m.map(function(i,k){
+      var nome=SCH_NOMI[i.s.sala]||'Sala non indicata',t='';
+      if(nome!==sala){sala=nome;t='<div style="font-weight:800;margin-top:12px">'+esc(nome)+'</div>'}
+      return t+'<div class="agr"><span><b>'+esc(i.s.cliente||i.x.name)+'</b><small>'+esc(schDays(i.s.date))+'</small></span><span id="scA'+k+'" style="display:flex;flex-direction:column;align-items:stretch;text-align:center"><button type="button" class="btn sm" data-sx="'+k+'">Scarica e apri</button></span></div>';
+    }).join('');
+    if(!m.length)h='<p>'+(schBusy?'Controllo le schede…':(d<todayStr()?'Le schede dei giorni passati non vengono conservate.':'Nessuna scheda arrivata per questo giorno.'))+'</p>';
+    $('scBody').innerHTML=h;
+    $('scHint').textContent=schStato().replace(': premi "Cerca scheda"','').replace(': premi "Cerca scheda" per riprovare','');
+  }
+  function schedeGiorno(d){
+    if(!agLink||document.querySelector('.ov.on'))return;
+    sgDay=d;schCur=null;sgDraw();$('ovSc').classList.add('on');
+    /* se per quel giorno non c'è niente, o l'elenco è vecchio di oltre 3 ore, ricontrollo la casella */
+    if(d>=todayStr()&&(!schedeDelGiorno(d).length||Date.now()-schAt>3*3600*1000)){
+      var p=schRefresh(true);sgDraw();
+      p.then(function(){if(sgDay===d&&$('ovSc').classList.contains('on'))sgDraw()});
+    }
+  }
   function schDays(d){var f=d[0].split('-'),l=d[d.length-1].split('-');return d.length===1?(+f[2])+' '+AG_MESN[+f[1]-1]:(+f[2])+(f[1]===l[1]?'':' '+AG_MESN[+f[1]-1])+' – '+(+l[2])+' '+AG_MESN[+l[1]-1]}
   function schedaLoad(k){
     var i=docList[k],box=$('scA'+k);if(!i||!box)return;
@@ -3624,8 +3659,9 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=89,APP_DATE='5 dicembre 2026';
+  var APP_VERSION=90,APP_DATE='5 dicembre 2026';
   var APP_LOG=[
+    [90,'Ruota dei giorni: tenendo premuto circa un secondo e mezzo su un giorno si vedono tutte le schede tecniche di quella giornata, sala per sala'],
     [89,'Report mensile: si può mandare solo dal 1° al 4 del mese successivo; in quei giorni, a ogni apertura, un promemoria chiede di mandarlo finché non è stato mandato'],
     [88,'Schede evento: per allestimenti e prove, se quel giorno non c\'è una scheda, l\'app propone quella dell\'evento dei 3 giorni successivi nella stessa sala e con lo stesso nome'],
     [87,'Report mensile: il pulsante «Manda il report del mese al Drive» si attiva solo a mese finito e con tutti i turni confermati; altrimenti l\'app dice perché e quali turni mancano'],
@@ -3831,28 +3867,43 @@ function pdfGeometry(opList,OPS){
     box.style.display=S.settings.wheel===false?'none':'';
     if(S.settings.wheel!==false){try{wLayout()}catch(e){}}
   }
-  var wDrag=false,wSx=0,wSp=0,wLx=0,wLt=0,wVel=0,wMoved=0;
+  var wDrag=false,wSx=0,wSp=0,wLx=0,wLt=0,wVel=0,wMoved=0,wHold=null,W_HOLD=1500;
+  function wNodeAt(e){
+    var r=dwh.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,best=null,bd=1e9;
+    wNodes.forEach(function(n){if(n.di===null)return;var d=Math.hypot(n.cx-px,n.cy-py);if(d<bd){bd=d;best=n}});
+    return best&&bd<32?best:null;
+  }
+  function wHoldStop(){if(wHold){clearTimeout(wHold);wHold=null}}
   function wBind(){
     if(!dwh)return;
     dwh.addEventListener('pointerdown',function(e){
       wStop();wDrag=true;wUser=true;wSx=wLx=e.clientX;wSp=wPos;wLt=performance.now();wVel=0;wMoved=0;
       try{dwh.setPointerCapture(e.pointerId)}catch(err){}
       dwh.style.cursor='grabbing';
+      /* v90: tenendo premuto su un giorno si aprono tutte le schede tecniche di quella giornata, di tutte le sale */
+      wHoldStop();var n=wNodeAt(e);
+      if(n){var di=n.di;wHold=setTimeout(function(){
+        wHold=null;wDrag=false;dwh.style.cursor='grab';
+        try{if(navigator.vibrate)navigator.vibrate(30)}catch(err){}
+        wAnimate(di);schedeGiorno(wDateOf(di));
+      },W_HOLD)}
     });
     dwh.addEventListener('pointermove',function(e){
       if(!wDrag)return;
       var dx=e.clientX-wSx;wMoved=Math.max(wMoved,Math.abs(dx));
+      if(wMoved>=10)wHoldStop();
       wPos=wSp-dx/wPpd;
       var now=performance.now(),dt=now-wLt;
       if(dt>0)wVel=wVel*0.6+(-(e.clientX-wLx)/wPpd/dt)*0.4;
       wLx=e.clientX;wLt=now;wDraw();
     });
+    dwh.addEventListener('contextmenu',function(e){e.preventDefault()});
     function rel(e){
+      wHoldStop();
       if(!wDrag)return;wDrag=false;dwh.style.cursor='grab';
       if(wMoved<6){
-        var r=dwh.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,best=null,bd=1e9;
-        wNodes.forEach(function(n){if(n.di===null)return;var d=Math.hypot(n.cx-px,n.cy-py);if(d<bd){bd=d;best=n}});
-        if(best&&bd<32)wAnimate(best.di);else wAnimate(Math.round(wPos),200);
+        var best=wNodeAt(e);
+        if(best)wAnimate(best.di);else wAnimate(Math.round(wPos),200);
         return;
       }
       var proj=wPos+Math.max(-4,Math.min(4,wVel*220));
