@@ -296,6 +296,14 @@ details{margin-top:16px}summary{cursor:pointer;font-weight:600;color:var(--mute)
 
 .ov{position:fixed;inset:0;background:rgba(10,15,20,.55);display:none;align-items:flex-end;justify-content:center;z-index:10}
 .ov.on{display:flex}
+#ovPdf{position:fixed;inset:0;z-index:30;background:#3a3f45;display:none;flex-direction:column}
+#ovPdf.on{display:flex}
+#pdfBar{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 10px 8px;background:var(--card);color:var(--ink)}
+#pdfBar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+#pdfBar .zb{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:20px;font-weight:700;line-height:1}
+#pdfPages{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px))}
+#pdfPages canvas{display:block;margin:0 auto 8px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+#pdfPages p{color:#fff;text-align:center;padding:20px}
 .sheet{background:var(--card);width:100%;max-width:560px;max-height:92%;overflow:auto;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px))}
 .sheet h2{margin:0 0 14px;font-size:19px}
 label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px;color:var(--mute)}
@@ -616,6 +624,12 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   <p class="hint" id="scHint">La scheda si apre nel lettore del telefono: da lì puoi anche scaricarla.</p>
   <div class="act"><button class="btn full" id="scClose">Chiudi</button></div>
 </div></div>
+
+<!-- Lettore PDF interno (per i browser che non aprono i PDF scaricati, es. DuckDuckGo) -->
+<div id="ovPdf" role="dialog" aria-label="Documento PDF">
+  <div id="pdfBar"><b id="pdfTit"></b><button type="button" class="zb" id="pdfZm" aria-label="Riduci">−</button><button type="button" class="zb" id="pdfZp" aria-label="Ingrandisci">+</button><button type="button" class="xb" id="pdfX" aria-label="Chiudi il documento">✕</button></div>
+  <div id="pdfPages"></div>
+</div>
 
 <!-- Evento -->
 <div class="ov" id="ovEv"><div class="sheet">
@@ -3182,7 +3196,7 @@ function pdfGeometry(opList,OPS){
   /* --- aggiornamenti delle convocazioni: l'app chiede alla casella dedicata quali PDF sono arrivati --- */
   var AG_AT=KEY+'.aggAt',AG_LINK=KEY+'.agg',AG_MAN=KEY+'.aggM',agFile='',agLink='',agItems=[],agNews=[],agSnooze=false,agBusy=false;
   /* --- schede evento (v48): elenco dalla casella, abbinato per giorno + nome dell'evento (+ sala) --- */
-  var docList=[],CONV_KEY=KEY+'.conv',convItems=[],convAt=0,convBusy=false,SCH_KEY=KEY+'.sch',schItems=[],schAt=0,schErr='',schBusy=false,schBlob={},schCur=null;
+  var docList=[],CONV_KEY=KEY+'.conv',convItems=[],convAt=0,convBusy=false,SCH_KEY=KEY+'.sch',schItems=[],schAt=0,schErr='',schBusy=false,schBlob={},schBytes={},schCur=null;
   try{var schR=JSON.parse(localStorage.getItem(SCH_KEY)||'null');if(schR&&Array.isArray(schR.items)){schItems=schR.items;schAt=schR.at||0}}catch(e){}
   var SCH_SALE=[['SANTA CECILIA','SC'],['2800','SC'],['SINOPOLI','SI'],['1200','SI'],['PETRASSI','PE'],['700','PE'],['TEATRO STUDIO','TS'],['STUDIO THEATRE','TS'],['THEATRE STUDIO','TS'],['STUDIO BORGNA','TS'],['BORGNA','TS'],['300','TS'],['CASA DEL JAZZ','CDJ'],['CDJ','CDJ'],['MASSENZIO','CAV'],['CAVEA','CAV']];
   var SCH_SKIP=['SALA','SOCIETA','ITALIANA','CONGRESSO','NAZIONALE','DEL','DELLA','DEI','PER','THE','TRIO','LIVE','SUMMERTIME','CONCERTO','PROVE','SOUND','CHECK','CASA','JAZZ','CDJ','CNP','STAGIONE','ESTIVA','INFO','HALL','RIDER','SCHEDA','TECNICA','TENICA'];
@@ -3281,7 +3295,7 @@ function pdfGeometry(opList,OPS){
   }
   function schedaShow(e){
     schCur=e.id;var m=schedeFor(e);docList=m;
-    $('scHint').textContent='La scheda si apre nel lettore del telefono: da lì puoi anche scaricarla.';
+    $('scHint').textContent=IS_DDG?'La scheda si apre dentro l\'app: con «Salva o condividi» la puoi salvare sul telefono.':'La scheda si apre nel lettore del telefono: da lì puoi anche scaricarla.';
     $('scHead').innerHTML='<div style="font-size:18px;font-weight:800">Scheda evento'+(e.sala?' · '+esc(e.sala):'')+'</div>'+
       '<div class="hint" style="margin:2px 0 0">'+esc(dLabel(e.date,{weekday:'long',day:'numeric',month:'long'}))+'</div>';
     $('scBody').innerHTML=m.map(function(i,k){
@@ -3328,15 +3342,55 @@ function pdfGeometry(opList,OPS){
   function schDays(d){var f=d[0].split('-'),l=d[d.length-1].split('-');return d.length===1?(+f[2])+' '+AG_MESN[+f[1]-1]:(+f[2])+(f[1]===l[1]?'':' '+AG_MESN[+f[1]-1])+' – '+(+l[2])+' '+AG_MESN[+l[1]-1]}
   function schedaLoad(k){
     var i=docList[k],box=$('scA'+k);if(!i||!box)return;
-    function pronto(url){var w=i.conv?'la convocazione':'la scheda';box.innerHTML='<a class="btn pri sm" href="'+url+'" target="_blank" rel="noopener">Apri '+w+'</a><a class="btn sm" style="margin-top:8px" href="'+url+'" download="'+esc(i.x.name)+'">Scarica '+w+'</a>'}
+    function pronto(url){
+      var w=i.conv?'la convocazione':'la scheda';
+      /* DuckDuckGo non apre i link blob: in una nuova scheda: lì il PDF si legge dentro l'app, e si salva con Condividi */
+      if(IS_DDG){
+        box.innerHTML='<button type="button" class="btn pri sm" data-pv="'+k+'">Apri '+w+'</button>'+
+          (pdfCanShare(i)?'<button type="button" class="btn sm" style="margin-top:8px" data-ps="'+k+'">Salva o condividi</button>':'<a class="btn sm" style="margin-top:8px" href="'+url+'" download="'+esc(i.x.name)+'">Scarica '+w+'</a>');
+        return;
+      }
+      box.innerHTML='<a class="btn pri sm" href="'+url+'" target="_blank" rel="noopener">Apri '+w+'</a><a class="btn sm" style="margin-top:8px" href="'+url+'" download="'+esc(i.x.name)+'">Scarica '+w+'</a>'}
     if(schBlob[i.x.id]){pronto(schBlob[i.x.id]);return}
     box.innerHTML='<small>Scarico…</small>';
     agCall('action=get&id='+encodeURIComponent(i.x.id),90000).then(function(r){
       if(!r||!r.ok||!r.data)throw new Error('risposta');
       var bin=atob(r.data),u=new Uint8Array(bin.length);for(var q=0;q<bin.length;q++)u[q]=bin.charCodeAt(q);
-      schBlob[i.x.id]=URL.createObjectURL(new Blob([u],{type:'application/pdf'}));pronto(schBlob[i.x.id]);
+      schBytes[i.x.id]=u;schBlob[i.x.id]=URL.createObjectURL(new Blob([u],{type:'application/pdf'}));pronto(schBlob[i.x.id]);
     }).catch(function(){box.innerHTML='<button type="button" class="btn sm" data-sx="'+k+'">Riprova</button><small style="display:block;color:var(--warn)">Non riesco a scaricarla.</small>'});
   }
+
+  /* --- lettore PDF interno (v-ddg): DuckDuckGo blocca l'apertura dei PDF scaricati dall'app (link blob: in nuova scheda) --- */
+  var IS_DDG=/DuckDuckGo|Ddg\//i.test(navigator.userAgent||''),pdfDoc=null,pdfZoom=1,pdfTok=0;
+  function pdfFile(i){try{return new File([schBytes[i.x.id]],i.x.name||'documento.pdf',{type:'application/pdf'})}catch(e){return null}}
+  function pdfCanShare(i){try{var f=pdfFile(i);return !!(f&&navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){return false}}
+  function pdfShare(k){
+    var i=docList[k];if(!i||!schBytes[i.x.id])return;var f=pdfFile(i);
+    navigator.share({files:[f],title:i.x.name}).catch(function(err){if(err&&err.name!=='AbortError')toast('Non riesco a condividerla')});
+  }
+  function pdfRender(){
+    var tok=++pdfTok,box=$('pdfPages'),doc=pdfDoc;if(!doc)return;
+    box.innerHTML='';var dpr=Math.min(window.devicePixelRatio||1,3),W=Math.max(200,box.clientWidth-16)*pdfZoom;
+    var n=0;(function next(){
+      if(tok!==pdfTok||++n>doc.numPages)return;
+      doc.getPage(n).then(function(pg){
+        if(tok!==pdfTok)return;
+        var v1=pg.getViewport({scale:1}),sc=W/v1.width,vp=pg.getViewport({scale:sc*dpr});
+        var c=document.createElement('canvas');c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);
+        c.style.width=Math.floor(v1.width*sc)+'px';c.style.height=Math.floor(v1.height*sc)+'px';box.appendChild(c);
+        return pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+      }).then(next,function(){if(tok===pdfTok)box.insertAdjacentHTML('beforeend','<p>Non riesco a mostrare questa pagina.</p>')});
+    })();
+  }
+  function pdfView(k){
+    var i=docList[k];if(!i||!schBytes[i.x.id])return;
+    $('pdfTit').textContent=i.x.name||'Documento';$('pdfPages').innerHTML='<p>Apro il documento…</p>';
+    $('ovPdf').classList.add('on');pdfZoom=1;pdfDoc=null;
+    loadPdfJs().then(function(lib){return lib.getDocument({data:schBytes[i.x.id].slice()}).promise}).then(function(d){
+      if(!$('ovPdf').classList.contains('on'))return;pdfDoc=d;pdfRender();
+    }).catch(function(){$('pdfPages').innerHTML='<p>Non riesco ad aprire il documento. Controlla la connessione e riprova.</p>'});
+  }
+  function pdfClose(){$('ovPdf').classList.remove('on');pdfTok++;if(pdfDoc){try{pdfDoc.destroy()}catch(e){}}pdfDoc=null;$('pdfPages').innerHTML=''}
 
   /* --- convocazione della settimana (v53): ultima versione del PDF della settimana del giorno scelto --- */
   try{var cvR=JSON.parse(localStorage.getItem(CONV_KEY)||'null');if(cvR&&Array.isArray(cvR.items)){convItems=cvR.items;convAt=cvR.at||0}}catch(e){}
@@ -3588,7 +3642,14 @@ function pdfGeometry(opList,OPS){
   $('evClose').onclick=function(){$('ovEv').classList.remove('on')};
   $('evX').onclick=function(){$('ovEv').classList.remove('on')};
   $('scX').onclick=$('scClose').onclick=function(){$('ovSc').classList.remove('on')};
-  $('scBody').onclick=function(ev){var b=ev.target.closest('button[data-sx]');if(b)schedaLoad(+b.getAttribute('data-sx'))};
+  $('scBody').onclick=function(ev){
+    var b=ev.target.closest('button[data-sx]');if(b){schedaLoad(+b.getAttribute('data-sx'));return}
+    b=ev.target.closest('button[data-pv]');if(b){pdfView(+b.getAttribute('data-pv'));return}
+    b=ev.target.closest('button[data-ps]');if(b)pdfShare(+b.getAttribute('data-ps'));
+  };
+  $('pdfX').onclick=pdfClose;
+  $('pdfZp').onclick=function(){if(pdfDoc&&pdfZoom<3){pdfZoom=Math.min(3,pdfZoom+.5);pdfRender()}};
+  $('pdfZm').onclick=function(){if(pdfDoc&&pdfZoom>1){pdfZoom=Math.max(1,pdfZoom-.5);pdfRender()}};
 
   /* --- memoria dell'app --- */
   function kb(n){return (n/1024).toLocaleString('it-IT',{minimumFractionDigits:1,maximumFractionDigits:1})+' KB'}
