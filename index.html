@@ -283,6 +283,10 @@ small.xat{display:block;color:var(--xa);font-weight:800;font-size:13px}
 .xr small{display:block;color:var(--mute);font-weight:500}
 .xr>b{white-space:nowrap;text-align:right}
 :root{--xa:#7b4fc9}
+small.xat.ag,.xat.ag{color:var(--pos)}
+.estg{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.estg input{width:22px;height:22px;min-height:0;margin:0;padding:0;flex:none}
+.estg label{display:flex;align-items:center;gap:6px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:14px;font-weight:600;color:var(--ink)}
 :root[data-theme="dark"]{--xa:#b99aff}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--xa:#b99aff}}
 .chgt{color:var(--sun);font-weight:800;font-size:13px}
@@ -448,6 +452,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
 <!-- Riepilogo -->
 <div class="ov" id="ovR"><div class="sheet">
   <h2>Riepilogo del mese</h2>
+  <label class="chk" id="rLordoW" style="display:none;margin:0 0 8px"><input type="checkbox" id="rLordo"> Mostra i compensi lordi degli extra</label>
   <textarea id="rTxt" readonly style="min-height:260px;font-family:ui-monospace,Menlo,monospace"></textarea>
   <div class="act">
     <button class="btn" id="rClose">Chiudi</button>
@@ -457,6 +462,29 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     <button class="btn full" id="rRep">Manda il report del mese al Drive</button>
   </div>
   <p class="hint" id="rRepInfo"></p>
+</div></div>
+
+<!-- Extra Agorà -->
+<div class="ov" id="ovEst"><div class="sheet">
+  <h2 id="gTitle">Extra Agorà</h2>
+  <p class="hint" style="margin:0 0 6px">Lavoro fuori dall'Auditorium: ogni giorno lavorato vale 8 ore nel monte ore, senza maggiorazioni per domeniche e festivi.</p>
+  <label for="gNome">Nome dell'evento</label>
+  <input type="text" id="gNome" autocomplete="off">
+  <div class="two">
+    <div><label for="gDal">Dal</label><input type="date" id="gDal"></div>
+    <div><label for="gAl">Al</label><input type="date" id="gAl"></div>
+  </div>
+  <div class="estg" id="gGiorni"></div>
+  <p class="hint" id="gConta" style="margin:0 0 6px"></p>
+  <label for="gLordo">Compenso lordo pattuito in euro, per tutto il lavoro (facoltativo)</label>
+  <input type="text" id="gLordo" inputmode="decimal" placeholder="es. 600" autocomplete="off">
+  <label for="gNota">Nota (facoltativa)</label>
+  <input type="text" id="gNota" autocomplete="off">
+  <div class="act">
+    <button class="btn" id="gCancel">Annulla</button>
+    <button class="btn pri" id="gSave">Salva</button>
+    <button class="btn neg full" id="gDel">Elimina questo lavoro</button>
+  </div>
 </div></div>
 
 <!-- Rendiconto extra -->
@@ -664,13 +692,13 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
 <script>
 (function(){
   var KEY='oreAuditorium.v1';
-  var S={entries:[],abs:[],seg:[],disp:[],sw:[],cov:[],agDone:{},pdfw:{},chg:[],settings:{contract:169*60,opening:0,surname:''}};
+  var S={entries:[],abs:[],est:[],seg:[],disp:[],sw:[],cov:[],agDone:{},pdfw:{},chg:[],settings:{contract:169*60,opening:0,surname:''}};
   var $=function(id){return document.getElementById(id)};
 
   function load(){
     try{
       var r=localStorage.getItem(KEY);
-      if(r){var p=JSON.parse(r);S.entries=p.entries||[];S.abs=p.abs||[];S.seg=Array.isArray(p.seg)?p.seg:[];S.disp=Array.isArray(p.disp)?p.disp:[];S.sw=Array.isArray(p.sw)?p.sw:[];S.cov=Array.isArray(p.cov)?p.cov:[];S.agDone=(p.agDone&&typeof p.agDone==='object'&&!Array.isArray(p.agDone))?p.agDone:{};S.pdfw=(p.pdfw&&typeof p.pdfw==='object'&&!Array.isArray(p.pdfw))?p.pdfw:{};S.chg=Array.isArray(p.chg)?p.chg:[];for(var k in (p.settings||{}))S.settings[k]=p.settings[k];}
+      if(r){var p=JSON.parse(r);S.entries=p.entries||[];S.abs=p.abs||[];S.est=Array.isArray(p.est)?p.est:[];S.seg=Array.isArray(p.seg)?p.seg:[];S.disp=Array.isArray(p.disp)?p.disp:[];S.sw=Array.isArray(p.sw)?p.sw:[];S.cov=Array.isArray(p.cov)?p.cov:[];S.agDone=(p.agDone&&typeof p.agDone==='object'&&!Array.isArray(p.agDone))?p.agDone:{};S.pdfw=(p.pdfw&&typeof p.pdfw==='object'&&!Array.isArray(p.pdfw))?p.pdfw:{};S.chg=Array.isArray(p.chg)?p.chg:[];for(var k in (p.settings||{}))S.settings[k]=p.settings[k];}
     }catch(e){}
   }
   function save(){
@@ -805,13 +833,29 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   function workedIn(k){
     var t=0;S.entries.forEach(function(e){if(mkey(e.date)===k&&conf(e)&&conta(e)){var d=dur(e);if(d!=null)t+=d}});return t;
   }
+  /* v94: extra Agorà (S.est), lavori fuori dall'Auditorium. 8 ore fisse per ogni giorno, contate dal giorno dopo; mai domeniche e festivi (non sono turni) */
+  var EST_MIN=480;
+  function estList(){return Array.isArray(S.est)?S.est:(S.est=[])}
+  function estFatto(d){return d<todayStr()}
+  function estGiorni(k){
+    var l=[];estList().forEach(function(j){(j.dates||[]).forEach(function(d){if(d.slice(0,k.length)===k)l.push({d:d,j:j})})});
+    return l.sort(function(a,b){return a.d<b.d?-1:1});
+  }
+  function estOn(d){return estGiorni(d)[0]||null}
+  function estDate(k){var o={};estGiorni(k).forEach(function(x){if(estFatto(x.d))o[x.d]=1});return Object.keys(o).sort()}
+  function estIn(k){return estDate(k).length*EST_MIN}
+  function monteIn(k){return workedIn(k)+estIn(k)}
+  function estSotto(d){return '<small class="xat ag">'+(estFatto(d)?'Extra Agorà · 8 ore nel monte ore':'Extra Agorà · in programma, conterà dal giorno dopo')+'</small>'}
+  function estRiga(x){
+    return '<div class="rw'+(estFatto(x.d)?'':' plan')+'"><button class="row" data-est="'+x.j.id+'"><span class="t">'+esc(x.j.nome)+estSotto(x.d)+'</span><span class="h num">8:00</span></button></div>';
+  }
   function monthsWithData(){
-    var o={};S.entries.forEach(function(e){if(conf(e)&&dur(e)!=null)o[mkey(e.date)]=1});
+    var o={};estDate('').forEach(function(d){o[mkey(d)]=1});S.entries.forEach(function(e){if(conf(e)&&dur(e)!=null)o[mkey(e.date)]=1});
     (S.abs||[]).forEach(function(a){if(a.count&&a.min>0)o[mkey(a.date)]=1});return Object.keys(o).sort();
   }
   function carry(k){
     var from=S.settings.openFrom||'',c=+S.settings.opening||0;
-    monthsWithData().forEach(function(m){if(m<k&&(!from||m>=from))c+=workedIn(m)+absMonth(m).cr-S.settings.contract});
+    monthsWithData().forEach(function(m){if(m<k&&(!from||m>=from))c+=monteIn(m)+absMonth(m).cr-S.settings.contract});
     return c;
   }
   function beforeStart(k){return !!S.settings.openFrom&&k<S.settings.openFrom}
@@ -830,12 +874,12 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   }
   function renderMain(){
     $('mlabel').textContent=monthLabel(view);
-    var w=workedIn(view),ab=absMonth(view),cr=ab.cr,c=S.settings.contract,bal=w+cr-c,before=beforeStart(view),car=before?0:carry(view),tot=car+bal;
+    var w=monteIn(view),ag=estIn(view),ab=absMonth(view),cr=ab.cr,c=S.settings.contract,bal=w+cr-c,before=beforeStart(view),car=before?0:carry(view),tot=car+bal;
     var pw=c>0?Math.min(100,w/c*100):0,pc=c>0?Math.min(100-pw,cr/c*100):0,pct=pw+pc;
     var left=c-w-cr;
     $('sum').innerHTML=
       '<div class="big">'+
-        '<div><div class="lbl">Ore lavorate</div><div class="val work num">'+fmt(w)+'</div><small>su '+fmt(c)+' da contratto</small></div>'+
+        '<div><div class="lbl">Ore lavorate</div><div class="val work num">'+fmt(w)+'</div><small>su '+fmt(c)+' da contratto'+(ag?' · di cui extra Agorà '+fmt(ag):'')+'</small></div>'+
         '<div><div class="lbl">Saldo banca ore</div>'+(before?'<div class="val num" style="color:var(--mute)">–</div><small>il conteggio parte da '+esc(monthLabel(S.settings.openFrom))+'</small>':'<div class="val num '+(tot<0?'neg':'pos')+'">'+fmtS(tot)+'</div><small>a fine mese, con il riporto</small>')+'</div>'+
       '</div>'+
       '<div class="trio" role="group" aria-label="Ore del mese"><div class="w"><span>Lavorate</span><strong>'+fmt(w)+'</strong></div><i aria-hidden="true">+</i>'+
@@ -851,20 +895,25 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
         '<div class="wide"><span>Assenze concordate (giorni liberi)</span><strong class="num">'+(function(){var a=absMonth(view);return a.n?esc(absTxt(a.by))+(a.cr?' <small style="font-weight:500;color:var(--mute)">· conteggiate come ore: '+fmt(a.cr)+'</small>':''):'nessuna'})()+'</strong></div>'+
         '<div class="wide"><span>Previsti da confermare</span><strong class="num">'+(function(){var n=0,m=0;S.entries.forEach(function(e){if(mkey(e.date)===view&&!conf(e)){n++;if(conta(e))m+=dur(e)||0}});return n?fmt(m)+' ('+n+')':'nessuno'})()+'</strong></div>'+
         (function(){var x=extraDi(view);return x.n?'<div class="wide"><span>Extra Auditorium del mese</span><strong class="num">'+x.n+(x.n===1?' turno':' turni')+(x.lordo?' · '+euro(x.lordo)+' lordi':'')+(x.fuori?' <small style="font-weight:500;color:var(--mute)">· non a monte ore: '+fmt(x.fuori)+'</small>':'')+'</strong></div>':''})()+
+        (function(){var x=extraDi(view),n=x.ag.giorni;return n?'<div class="wide"><span>Extra Agorà del mese</span><strong class="num">'+n+(n===1?' giorno':' giorni')+' · '+fmt(n*EST_MIN)+(x.ag.lordo?' · '+euro(x.ag.lordo)+' lordi':'')+'</strong></div>':''})()+
       '</div>'+
       '<button class="lnk" id="fdet">Vedi i giorni festivi del mese</button>'+
-      (S.entries.some(function(e){return e.xa})?'<button class="lnk" id="xdet" style="display:block;margin-top:0">Vedi il rendiconto extra</button>':'');
+      '<button class="lnk" id="estNew" style="display:block;margin-top:0">+ Extra Agorà (lavoro fuori)</button>'+
+      (S.entries.some(function(e){return e.xa})||estList().length?'<button class="lnk" id="xdet" style="display:block;margin-top:0">Vedi il rendiconto extra</button>':'');
 
     var list=S.entries.filter(function(e){return mkey(e.date)===view}).sort(function(a,b){return (a.date+a.start)<(b.date+b.start)?-1:1});
-    if(!list.length){
+    var estM=estGiorni(view);
+    if(!list.length&&!estM.length){
       $('list').innerHTML='<div class="empty">Nessun turno in questo mese.<br>Tocca + per aggiungerne uno.</div>';return;
     }
     var byDate={};
     list.forEach(function(e){(byDate[e.date]=byDate[e.date]||[]).push(e)});
+    var estBy={};estM.forEach(function(x){estBy[x.d]=x;byDate[x.d]=byDate[x.d]||[]});
     $('list').innerHTML=Object.keys(byDate).sort().map(function(date){
       var items=byDate[date],d=new Date(date+'T12:00:00'),tot=0,nc=0;
       var wd=d.toLocaleDateString('it-IT',{weekday:'long'});
       items.forEach(function(e){if(conf(e)&&conta(e)){nc++;var x=dur(e);if(x!=null)tot+=x}});
+      var eg=estBy[date];if(eg&&estFatto(date)){nc++;tot+=EST_MIN}
       var rows=items.map(function(e){
         var dm=dur(e),sub=[],isP=!conf(e),vi=varInfo(e);
         if(e.chg)sub.push('<small class="chgt">'+(e.chg==='nuovo turno'?'Nuovo turno':'Cambiato · prima '+esc(e.chg))+'</small>');
@@ -880,7 +929,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
           '<span class="t num">'+e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(other.length?'<small>'+esc(other.join(' · '))+'</small>':'')+sub.join('')+'</span>'+right+'</button></div>'+(isP?'<div class="rcf">'+confBtn(e)+'</div>':'');
       }).join('');
       return '<div class="day"><div class="dh"><span class="d'+(isSun(date)||holidayName(date)?' sunv':'')+'">'+wd+' '+d.getDate()+(holidayName(date)?' <small style="font-weight:600">· festivo · '+esc(holidayName(date))+'</small>':'')+'</span>'+
-        (nc>1?'<span class="dt num">Totale '+fmt(tot)+'</span>':'')+'</div>'+rows+
+        (nc>1?'<span class="dt num">Totale '+fmt(tot)+'</span>':'')+'</div>'+rows+(eg?estRiga(eg):'')+
         '<button class="addday" data-date="'+date+'">+ Aggiungi un altro turno</button></div>';
     }).join('');
   }
@@ -997,6 +1046,10 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
       if(x){x.confirmed=true;save();render();toast('Turno confermato')}
       return;
     }
+    var gn=ev.target.closest('.addest');
+    if(gn){openEst(null,gn.getAttribute('data-date'));return}
+    var gr=ev.target.closest('.row[data-est]');
+    if(gr){openEst(gr.getAttribute('data-est'));return}
     var a=ev.target.closest('.addday');
     if(a){openE({date:a.getAttribute('data-date'),start:'',end:'',place:'Auditorium',note:''});return}
     var b=ev.target.closest('.row');if(!b)return;
@@ -1030,10 +1083,11 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     var byd={};
     S.entries.forEach(function(e){if(days.indexOf(e.date)>=0)(byd[e.date]=byd[e.date]||[]).push(e)});
     var abd={};(S.abs||[]).forEach(function(a){if(days.indexOf(a.date)>=0)abd[a.date]=(abd[a.date]||[]).concat(a.type)});
-    var any=Object.keys(byd).length>0||Object.keys(abd).length>0,td=todayStr(),ini=['L','M','M','G','V','S','D'],free=[];
+    var estd={};days.forEach(function(x){var g=estOn(x);if(g)estd[x]=g});
+    var any=Object.keys(byd).length>0||Object.keys(abd).length>0||Object.keys(estd).length>0,td=todayStr(),ini=['L','M','M','G','V','S','D'],free=[];
     $('wLabel').textContent=dLabel(days[0],{day:'numeric',month:'short'})+' – '+dLabel(days[6],{day:'numeric',month:'short',year:'numeric'});
     $('wStrip').innerHTML=days.map(function(x,k){
-      var es=byd[x]||[],busy=es.length>0,cls=!any?'none':(busy?(es.some(conf)?'busy':'plan'):(abd[x]?'abs':'free'));
+      var es=byd[x]||[],busy=es.length>0||!!estd[x],cls=!any?'none':(busy?(es.some(conf)||(estd[x]&&estFatto(x))?'busy':'plan'):(abd[x]?'abs':'free'));
       if(any&&!busy&&!abd[x])free.push(x);
       return '<div class="wt '+cls+(x===td?' today':'')+'"><small>'+ini[k]+'</small><b>'+(+x.slice(8,10))+'</b></div>';
     }).join('');
@@ -1042,9 +1096,10 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
       var sub=hn?'<small>'+esc(hn)+'</small>':'';
       var r;
       if(!any)r='<span class="r">–</span>';
+      else if(!list.length&&estd[x])r='<span class="r '+(estFatto(x)?'busy':'plan')+'">'+esc(estd[x].j.nome)+' <small class="xat ag" style="display:inline">extra Agorà</small></span>';
       else if(!list.length&&abd[x])r='<span class="r abs">'+abd[x].map(function(t){return ABS[t]}).join(', ')+'</span>';
       else if(!list.length)r='<span class="r free">Libero</span>';
-      else r='<span class="r '+(list.some(conf)?'busy':'plan')+'">'+list.map(function(e){return e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(e.crew&&e.crew.length?' <button type="button" class="sqb s" data-sq="'+e.id+'">Squadra</button>':'')+(e.evento?' <button type="button" class="evb s" data-ev="'+e.id+'">Evento</button>':'')+(conf(e)?'':' <small>previsto</small>')+(e.xa?' <small class="xat" style="display:inline">extra</small>':'')}).join('<br>')+(abd[x]?'<small style="color:var(--warn);font-weight:700">Hai segnato: '+abd[x].map(function(t){return ABS[t]}).join(', ')+'</small>':'')+'</span>';
+      else r='<span class="r '+(list.some(conf)?'busy':'plan')+'">'+list.map(function(e){return e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(e.crew&&e.crew.length?' <button type="button" class="sqb s" data-sq="'+e.id+'">Squadra</button>':'')+(e.evento?' <button type="button" class="evb s" data-ev="'+e.id+'">Evento</button>':'')+(conf(e)?'':' <small>previsto</small>')+(e.xa?' <small class="xat" style="display:inline">extra</small>':'')}).join('<br>')+(estd[x]?'<br>'+esc(estd[x].j.nome)+' <small class="xat ag" style="display:inline">extra Agorà</small>':'')+(abd[x]?'<small style="color:var(--warn);font-weight:700">Hai segnato: '+abd[x].map(function(t){return ABS[t]}).join(', ')+'</small>':'')+'</span>';
       return '<div class="wd"><span class="n'+(isSun(x)&&!hn?' sunv':'')+'">'+dLabel(x,{weekday:'long'})+' '+(+x.slice(8,10))+sub+'</span>'+r+'</div>';
     }).join('');
     $('wSum').textContent=!any?'Nessun turno in questa settimana: importa le convocazioni per vedere i giorni liberi.':
@@ -1070,13 +1125,78 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     $('fNote').textContent='Festività: '+fmt(r.f.hol)+' · Domeniche: '+fmt(r.f.sun)+' · Giorni festivi o domenicali, senza doppioni: '+fmt(r.f.all)+'. Contano solo i turni confermati. Conta il giorno in cui il turno inizia: se inizia di domenica o in un festivo valgono tutte le sue ore, anche dopo la mezzanotte; un turno che inizia il giorno prima resta ordinario. Una festività che cade di domenica conta sia come festività sia come domenica.';
     $('ovF').classList.add('on');
   }
-  $('sum').onclick=function(ev){if(ev.target.closest('#fdet'))openF();else if(ev.target.closest('#xdet'))openX()};
+  $('sum').onclick=function(ev){if(ev.target.closest('#fdet'))openF();else if(ev.target.closest('#xdet'))openX();else if(ev.target.closest('#estNew'))openEst(null,mkey(todayStr())===view?todayStr():view+'-01')};
   $('fClose').onclick=function(){$('ovF').classList.remove('on')};
+
+  /* --- foglio extra Agorà (v94) --- */
+  var gCur=null,gOff={},gArm=false;
+  function gRange(){
+    var a=$('gDal').value,b=$('gAl').value,l=[];
+    if(!a||!b||b<a)return l;
+    for(var d=a;d<=b&&l.length<32;d=addDays(d,1))l.push(d);
+    return l;
+  }
+  function gScelti(){return gRange().filter(function(d){return !gOff[d]})}
+  function gDraw(){
+    var l=gRange(),n=gScelti().length;
+    $('gGiorni').innerHTML=l.length>1&&l.length<32?l.map(function(d){return '<label><input type="checkbox" data-g="'+d+'"'+(gOff[d]?'':' checked')+'> '+esc(fmtDay(d))+'</label>'}).join(''):'';
+    $('gConta').textContent=!l.length?'Scegli le date: «Al» non può venire prima di «Dal».':(l.length>31?'Al massimo 31 giorni per volta.':n+(n===1?' giorno':' giorni')+' = '+fmt(n*EST_MIN)+' nel monte ore (ogni giorno conta dal giorno dopo).');
+  }
+  function openEst(id,date){
+    var j=id?estList().filter(function(x){return x.id===id})[0]:null;
+    gCur=j;gOff={};gArm=false;
+    var a=j?j.dates[0]:(date||todayStr()),b=j?j.dates[j.dates.length-1]:a;
+    $('gTitle').textContent=j?'Modifica extra Agorà':'Nuovo extra Agorà';
+    $('gNome').value=j?j.nome:'';$('gDal').value=a;$('gAl').value=b;
+    $('gLordo').value=j&&j.lordo?String(j.lordo).replace('.',','):'';$('gNota').value=j&&j.nota?j.nota:'';
+    if(j)gRange().forEach(function(d){if(j.dates.indexOf(d)<0)gOff[d]=1});
+    $('gDel').style.display=j?'':'none';$('gDel').textContent='Elimina questo lavoro';
+    gDraw();$('ovEst').classList.add('on');
+  }
+  function closeEst(){$('ovEst').classList.remove('on');gCur=null}
+  $('gDal').onchange=function(){if($('gAl').value<this.value)$('gAl').value=this.value;gDraw()};
+  $('gAl').onchange=gDraw;
+  $('gGiorni').onchange=function(ev){var d=ev.target.getAttribute('data-g');if(!d)return;if(ev.target.checked)delete gOff[d];else gOff[d]=1;gDraw()};
+  $('gCancel').onclick=closeEst;
+  $('gSave').onclick=function(){
+    var nome=$('gNome').value.trim(),dates=gScelti(),lordo=leggiEuro($('gLordo').value);
+    if(!nome){toast('Scrivi il nome dell\'evento');return}
+    if(!dates.length||gRange().length>31){toast('Controlla le date: almeno un giorno, al massimo 31');return}
+    if(lordo===null){toast('Compenso non chiaro: scrivi solo la cifra, per esempio 600 o 600,50');return}
+    var id=gCur?gCur.id:'g'+Date.now()+Math.floor(Math.random()*1000);
+    var gia=estList().filter(function(x){return x.id!==id&&x.dates.some(function(d){return dates.indexOf(d)>=0})})[0];
+    if(gia){toast('Uno di questi giorni è già nel lavoro «'+gia.nome+'»');return}
+    var j={id:id,nome:nome,dates:dates};
+    if(lordo)j.lordo=lordo;
+    if($('gNota').value.trim())j.nota=$('gNota').value.trim();
+    function commit(){
+      S.est=estList().filter(function(x){return x.id!==id}).concat(j);
+      save();view=mkey(dates[0]);closeEst();render();toast('Extra Agorà salvato');
+    }
+    var lib=dates.filter(function(d){return absOn(d).length&&!(gCur&&gCur.dates.indexOf(d)>=0)});
+    if(lib.length){askConfirm({title:'Giorni già segnati come liberi',body:'Hai segnato un\'assenza il <b>'+lib.map(function(d){return esc(fmtDay(d))}).join(', ')+'</b>.<br>Vuoi salvare comunque?',yes:'Sì, salva',no:'No, torna indietro',onYes:commit});return}
+    commit();
+  };
+  $('gDel').onclick=function(){
+    if(!gCur)return;
+    if(!gArm){gArm=true;$('gDel').textContent='Tocca ancora per eliminare';return}
+    S.est=estList().filter(function(x){return x.id!==gCur.id});
+    save();closeEst();render();toast('Extra Agorà eliminato');
+  };
 
   /* --- rendiconto degli extra (v93): resta sul telefono, i compensi non vanno in nessun report --- */
   function extraDi(k){
     var l=S.entries.filter(function(e){return e.xa&&e.date.slice(0,k.length)===k}).sort(function(a,b){return (a.date+a.start)<(b.date+b.start)?-1:1});
     var o={l:l,n:l.length,lordo:0,ore:0,fuori:0,previsti:0,senza:0};
+    /* extra Agorà: il compenso (uno per lavoro) sta nel periodo del primo giorno, quando il lavoro è cominciato */
+    var ag={l:[],giorni:0,fatti:0,lordo:0,senza:0,futuri:0};
+    estList().forEach(function(j){
+      var g=j.dates.filter(function(d){return d.slice(0,k.length)===k});if(!g.length)return;
+      var f=g.filter(estFatto).length,qui=j.dates[0].slice(0,k.length)===k,iniziato=j.dates[0]<=todayStr();
+      ag.l.push({j:j,g:g,f:f,qui:qui,iniziato:iniziato});ag.giorni+=g.length;ag.fatti+=f;ag.futuri+=g.length-f;
+      if(qui&&iniziato){if(j.lordo)ag.lordo+=j.lordo;else ag.senza++}
+    });
+    o.ag=ag;
     l.forEach(function(e){
       if(!conf(e)){o.previsti++;return}
       var d=dur(e)||0;o.ore+=d;if(!e.xm)o.fuori+=d;
@@ -1086,17 +1206,26 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   }
   var xAnno=false;
   function drawX(){
-    var k=xAnno?view.slice(0,4):view,x=extraDi(k);
+    var k=xAnno?view.slice(0,4):view,x=extraDi(k),ag=x.ag,righe=[];
     $('xTitle').textContent='Extra '+(xAnno?'del '+k:'di '+monthLabel(k).toLowerCase());
     $('xMese').className='btn sm'+(xAnno?'':' pri');$('xAnno').className='btn sm'+(xAnno?' pri':'');
-    $('xBody').innerHTML=x.n?x.l.map(function(e){
+    x.l.forEach(function(e){
       var d=dur(e);
-      return '<div class="xr"><span><b class="num">'+fmtDay(e.date)+'</b>'+(e.xn||e.evento?' · '+esc(e.xn||e.evento):'')+
+      righe.push({d:e.date+e.start,h:'<div class="xr"><span><b class="num">'+fmtDay(e.date)+'</b>'+(e.xn||e.evento?' · '+esc(e.xn||e.evento):'')+
         '<small>Extra Auditorium · '+e.start+' – '+(e.end||'…')+(d!=null?' ('+fmt(d)+')':'')+' · '+(e.xm?'a monte ore':'non a monte ore')+(conf(e)?'':' · da confermare')+'</small></span>'+
-        '<b class="num">'+(e.xl?euro(e.xl):'—')+'</b></div>';
-    }).join('')+'<div class="xr"><span><b>Totale confermati</b><small>'+fmt(x.ore)+' ore, di cui non a monte ore '+fmt(x.fuori)+'</small></span><b class="num">'+euro(x.lordo)+' lordi</b></div>'
+        '<b class="num">'+(e.xl?euro(e.xl):'—')+'</b></div>'});
+    });
+    ag.l.forEach(function(a){
+      var j=a.j,n=a.g.length,ult=a.g[n-1];
+      righe.push({d:a.g[0],h:'<div class="xr"><span><b class="num">'+fmtDay(a.g[0])+(n>1?' – '+fmtDay(ult):'')+'</b> · '+esc(j.nome)+
+        '<small>Extra Agorà · '+n+(n===1?' giorno':' giorni')+' · '+fmt(n*EST_MIN)+' a monte ore'+(a.f<n?' · in programma':'')+(j.nota?' · '+esc(j.nota):'')+(a.qui?'':' · compenso contato nel mese di inizio')+'</small></span>'+
+        '<b class="num">'+(a.qui&&j.lordo?euro(j.lordo):'—')+'</b></div>'});
+    });
+    righe.sort(function(a,b){return a.d<b.d?-1:1});
+    var ore=x.ore+ag.fatti*EST_MIN,senza=x.senza+ag.senza,prog=x.previsti||ag.futuri;
+    $('xBody').innerHTML=righe.length?righe.map(function(r){return r.h}).join('')+'<div class="xr"><span><b>Totale fatti</b><small>'+fmt(ore)+' ore'+(x.fuori?', di cui non a monte ore '+fmt(x.fuori):'')+'</small></span><b class="num">'+euro(x.lordo+ag.lordo)+' lordi</b></div>'
       :'<p class="hint">Nessun extra in questo periodo.</p>';
-    $('xNote').textContent=(x.previsti?(x.previsti===1?'1 turno da confermare non è':x.previsti+' turni da confermare non sono')+' nel totale. ':'')+(x.senza?(x.senza===1?'1 turno è':x.senza+' turni sono')+' senza compenso: tocca il turno nella pagina Turni per scriverlo. ':'')+'I compensi restano solo su questo telefono (e nella copia di sicurezza).';
+    $('xNote').textContent=(prog?'I turni da confermare e i giorni non ancora passati non sono nelle ore del totale. ':'')+(senza?(senza===1?'1 extra è':senza+' extra sono')+' senza compenso: toccalo nella pagina Turni per scriverlo. ':'')+'I compensi restano solo su questo telefono (e nella copia di sicurezza).';
   }
   function openX(){xAnno=false;drawX();$('ovX').classList.add('on')}
   $('xMese').onclick=function(){xAnno=false;drawX()};
@@ -1106,16 +1235,20 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   /* --- riepilogo --- */
   function reportText(){
     var list=S.entries.filter(function(e){return mkey(e.date)===view&&conf(e)}).sort(function(a,b){return (a.date+a.start)<(b.date+b.start)?-1:1});
-    var w=workedIn(view),c=S.settings.contract,car=carry(view);
+    var wa=workedIn(view),w=monteIn(view),c=S.settings.contract,car=carry(view);
     var L=['ORE LAVORATE - '+monthLabel(view).toUpperCase(),''];
     list.forEach(function(e){
       var d=e.date.slice(8,10)+'/'+e.date.slice(5,7);
       var dm=dur(e);
       L.push(d+'  '+e.start+'-'+(e.end||'??')+'  '+(dm==null?'in corso':fmt(dm))+(e.sala?'  '+e.sala:'')+(e.place&&e.place!=='Auditorium'?'  ['+e.place+']':'')+(e.note?'  '+e.note:'')+(e.xa?'  [EXTRA AUD. '+(e.xm?'a monte ore':'non conteggiato')+']':''));
     });
+    var ag=estGiorni(view).filter(function(x){return estFatto(x.d)});
+    if(ag.length){L.push('');ag.forEach(function(x){L.push(x.d.slice(8,10)+'/'+x.d.slice(5,7)+'  EXTRA AGORÀ  8:00  '+x.j.nome)})}
     var fr=festiveRows(view);
     var cr0=absMonth(view).cr;
-    L.push('','Ore lavorate: '+fmt(w),'Ore da contratto: '+fmt(c));
+    L.push('');
+    if(ag.length)L.push('Ore in Auditorium: '+fmt(wa),'Extra Agorà (8 ore al giorno): '+fmt(w-wa));
+    L.push('Ore lavorate: '+fmt(w),'Ore da contratto: '+fmt(c));
     if(cr0)L.push('Assenze conteggiate come ore (ferie, malattia, permessi, 104): '+fmt(cr0),'Totale ore del mese (lavorate + conteggiate): '+fmt(w+cr0));
     L.push('Saldo del mese: '+fmtS(w+cr0-c));
     if(beforeStart(view))L.push('Banca ore: il conteggio parte da '+monthLabel(S.settings.openFrom));
@@ -1129,9 +1262,22 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     if(vr.length){var vt=0;vr.forEach(function(r){if(conf(r.e)&&conta(r.e))vt+=r.delta});L.push('','Variazioni rispetto alle convocazioni: '+fmtS(vt))}
     L.push('','Ore in festività: '+fmt(fr.f.hol),'Ore di domenica: '+fmt(fr.f.sun));
     fr.rows.forEach(function(x){if(x.min)L.push('  '+x.date.slice(8,10)+'/'+x.date.slice(5,7)+' '+x.name+': '+fmt(x.min))});
+    var xd=extraDi(view);
+    if((xd.lordo||xd.ag.lordo)&&$('rLordo').checked){
+      L.push('','COMPENSI LORDI PATTUITI (extra fatti)');
+      if(xd.lordo)L.push('Extra Auditorium: '+euro(xd.lordo));
+      if(xd.ag.lordo)L.push('Extra Agorà: '+euro(xd.ag.lordo));
+      L.push('Totale lordo pattuito: '+euro(xd.lordo+xd.ag.lordo));
+    }
     return L.join('\n');
   }
-  $('report').onclick=function(){$('rTxt').value=reportText();repUi();$('ovR').classList.add('on')};
+  $('report').onclick=function(){
+    var x=extraDi(view);
+    $('rLordoW').style.display=x.lordo||x.ag.lordo?'':'none';$('rLordo').checked=false;
+    $('rTxt').value=reportText();repUi();$('ovR').classList.add('on');
+  };
+  /* v95: il totale lordo è solo un promemoria: spento a ogni apertura, si accende per guardarlo. Al report per il Drive non va mai */
+  $('rLordo').onchange=function(){$('rTxt').value=reportText()};
   $('rClose').onclick=function(){$('ovR').classList.remove('on')};
   function copyFrom(el){
     el.focus();el.select();el.setSelectionRange(0,999999);
@@ -1150,6 +1296,11 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
       L.push('BEGIN:VEVENT','UID:'+e.id+'@ore-auditorium','DTSTAMP:'+st,'DTSTART:'+icsDT(e.date,e.start),'DTEND:'+icsDT(ed,e.end),'SUMMARY:'+icsEsc(title));
       if(e.place&&e.place!=='Auditorium')L.push('LOCATION:'+icsEsc(e.place));
       var d=[];if(ev)d.push(ev);if(e.note)d.push(e.note);if(d.length)L.push('DESCRIPTION:'+icsEsc(d.join('\n')));
+      L.push('END:VEVENT');n++;
+    });
+    estGiorni(k).forEach(function(x){
+      L.push('BEGIN:VEVENT','UID:'+x.j.id+'-'+x.d+'@ore-auditorium','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+x.d.replace(/-/g,''),'DTEND;VALUE=DATE:'+addDays(x.d,1).replace(/-/g,''),'SUMMARY:'+icsEsc('Extra Agorà · '+x.j.nome));
+      if(x.j.nota)L.push('DESCRIPTION:'+icsEsc(x.j.nota));
       L.push('END:VEVENT');n++;
     });
     L.push('END:VCALENDAR');
@@ -1179,7 +1330,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     (S.abs||[]).forEach(function(a){if(mkey(a.date)===k&&ABSC[a.type])abs[a.date]=ABSC[a.type]});
     for(var d=1;d<=n;d++){var x=ds(y,m,d);if(holidayName(x))fest.push(x)}
     var f=festive(k);
-    return {rep:{m:k,c:(S.settings.surname||'').trim().toUpperCase(),days:days,abs:abs,xa:Object.keys(xa).sort(),fest:fest,tot:workedIn(k),hol:f.hol,sun:f.sun,cr:absMonth(k).cr}};
+    return {rep:{m:k,c:(S.settings.surname||'').trim().toUpperCase(),days:days,abs:abs,xa:Object.keys(xa).sort(),ag:estDate(k),fest:fest,tot:workedIn(k),hol:f.hol,sun:f.sun,cr:absMonth(k).cr}};
   }
   /* v87/v89: il report si manda solo dal 1° al 4 del mese successivo e con tutti i turni del mese confermati, per non mandare un file incompleto */
   var REP_FINO=4;
@@ -1212,12 +1363,12 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     toast('Invio del report di '+monthLabel(k)+'…');
     agCall('action=segnala&r='+encodeURIComponent(JSON.stringify([{id:'report',rep:r.rep}])),70000).then(function(x){
       if(!x||!x.ok||typeof x.n!=='number')throw new Error('risposta');
-      if(r.rep.xa.length&&x.xa!==r.rep.xa.length)throw new Error('vecchio');
+      if((r.rep.xa.length&&x.xa!==r.rep.xa.length)||(r.rep.ag.length&&x.ag!==r.rep.ag.length))throw new Error('vecchio');
       if(!S.settings.repSent)S.settings.repSent={};
       S.settings.repSent[k]=todayStr();save();
       if($('ovR').classList.contains('on'))repUi();
-      toast('Report di '+monthLabel(k)+' mandato ('+fmt(r.rep.tot)+' ore)');
-    }).catch(function(e){toast(e&&e.message==='vecchio'?'Ore mandate, ma senza la riga EXTRA AUD.: lo script va aggiornato (Nuova versione), poi rimanda il report':e&&e.message==='risposta'?'Lo script non ha scritto il report: va aggiornato (Nuova versione)':'Report non mandato: nessuna risposta dallo script. Riprova')});
+      toast('Report di '+monthLabel(k)+' mandato ('+fmt(r.rep.tot+r.rep.ag.length*EST_MIN)+' ore)');
+    }).catch(function(e){toast(e&&e.message==='vecchio'?'Ore mandate, ma senza le righe degli extra: lo script va aggiornato (Nuova versione), poi rimanda il report':e&&e.message==='risposta'?'Lo script non ha scritto il report: va aggiornato (Nuova versione)':'Report non mandato: nessuna risposta dallo script. Riprova')});
   }
   $('rRep').onclick=function(){repUi();repSend(view)};
   /* v89: dal 1° al 4 l'app ricorda di mandare il report del mese appena finito, a ogni apertura, finché non è stato mandato */
@@ -1226,7 +1377,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     var oggi=todayStr(),k=repPrev(mkey(oggi));
     if(+oggi.slice(8,10)>REP_FINO||repSent(k)||!agLink)return;
     if(!(S.settings.surname||'').trim()||!S.settings.surnameOk)return;
-    var haDati=S.entries.some(function(e){return mkey(e.date)===k})||(S.abs||[]).some(function(a){return mkey(a.date)===k&&ABSC[a.type]});
+    var haDati=S.entries.some(function(e){return mkey(e.date)===k})||estGiorni(k).length>0||(S.abs||[]).some(function(a){return mkey(a.date)===k&&ABSC[a.type]});
     if(!haDati||document.querySelector('.ov.on'))return;
     var l=repDaFare(k),nome=monthLabel(k).toLowerCase();
     rpMese=k;
@@ -2293,7 +2444,7 @@ function pdfGeometry(opList,OPS){
   $('sConfirm').onclick=function(){
     if(!pendingRestore)return;
     try{localStorage.setItem(KEY+'.prima',JSON.stringify(S))}catch(e){}
-    S.entries=pendingRestore.entries;S.abs=pendingRestore.abs||[];S.disp=pendingRestore.disp||[];S.sw=pendingRestore.sw||[];
+    S.entries=pendingRestore.entries;S.abs=pendingRestore.abs||[];S.est=pendingRestore.est||[];S.disp=pendingRestore.disp||[];S.sw=pendingRestore.sw||[];
     for(var k in (pendingRestore.settings||{}))S.settings[k]=pendingRestore.settings[k];
     save();clearPending();$('ovS').classList.remove('on');render();toast('Dati ripristinati');
   };
@@ -2789,6 +2940,12 @@ function pdfGeometry(opList,OPS){
     if(!gc.calId||gcBusy)return Promise.resolve();
     var cut=addDays(todayStr(),-7),cur={},ops=[];
     S.entries.forEach(function(e){if(e.start&&e.end&&e.date>=cut){var p=gcPayload(e),h=JSON.stringify(p);cur[e.id]=1;if(!gc.sync[e.id]||gc.sync[e.id].h!==h)ops.push({k:'up',id:e.id,p:p,h:h,d:e.date})}});
+    estGiorni('').forEach(function(x){
+      if(x.d<cut)return;
+      var id=x.j.id+'-'+x.d,p={summary:'Extra Agorà · '+x.j.nome,status:'confirmed',start:{date:x.d},end:{date:addDays(x.d,1)},reminders:{useDefault:false,overrides:[]}};
+      if(x.j.nota)p.description=x.j.nota;
+      var h=JSON.stringify(p);cur[id]=1;if(!gc.sync[id]||gc.sync[id].h!==h)ops.push({k:'up',id:id,p:p,h:h,d:x.d});
+    });
     Object.keys(gc.sync).forEach(function(id){if(!cur[id]){if(gc.sync[id].d>=cut)ops.push({k:'del',id:id});else delete gc.sync[id]}});
     if(!ops.length){gcSaveState();gcPending=false;return Promise.resolve()}
     /* senza tocco dell'utente non si chiede mai l'accesso a Google (su telefono aprirebbe una pagina di Google): si avvisa e basta */
@@ -3781,8 +3938,10 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=93,APP_DATE='7 dicembre 2026';
+  var APP_VERSION=95,APP_DATE='7 dicembre 2026';
   var APP_LOG=[
+    [95,'Riepilogo del mese: spuntando «Mostra i compensi» compare il totale lordo pattuito per gli extra (promemoria, spento di partenza)'],
+    [94,'Extra Agorà: i lavori fuori dall\'Auditorium valgono 8 ore al giorno nel monte ore, con compenso e nota; vanno nei calendari e in una riga a parte del report'],
     [93,'Extra Auditorium: i turni pagati dal cliente si segnano e di partenza non entrano nel monte ore; compenso e nota nel rendiconto extra; riga EXTRA AUD. nel report'],
     [92,'Prolunga: se inserisci una prolunga puoi confermare il turno subito, senza aspettare la fine dell\'orario allungato'],
     [91,'Un turno previsto si può confermare solo quando il suo orario è finito: prima il pulsante è spento; puoi modificarlo, ma resta previsto'],
@@ -3877,9 +4036,11 @@ function pdfGeometry(opList,OPS){
     wMap={};
     S.entries.forEach(function(e){(wMap[e.date]=wMap[e.date]||{s:[],a:[]}).s.push(e)});
     (S.abs||[]).forEach(function(a){(wMap[a.date]=wMap[a.date]||{s:[],a:[]}).a.push(a)});
+    estGiorni('').forEach(function(x){(wMap[x.d]=wMap[x.d]||{s:[],a:[]}).g=x});
   }
   function wStatus(m){
     if(m&&m.s.length)return m.s.some(conf)?'r':'b';
+    if(m&&m.g)return estFatto(m.g.d)?'r':'b';
     if(m&&m.a.length)return 'o';
     return 'g';
   }
@@ -3887,7 +4048,7 @@ function pdfGeometry(opList,OPS){
     var d=wDateOf(di),m=wMap[d],dt=new Date(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10),12);
     n.w.textContent=W_LET[dt.getDay()];n.d.textContent=+d.slice(8);
     var hasS=!!(m&&m.s.length),hasA=!!(m&&m.a.length);
-    n.dts.innerHTML=hasS?(m.s.some(conf)?'<i class="r"></i>':'<i class="b"></i>'):(hasA?'<i class="w"></i>':(covHas(d)?'<i class="g"></i>':''));
+    n.dts.innerHTML=m&&m.g&&!hasS?(estFatto(d)?'<i class="r"></i>':'<i class="b"></i>'):hasS?(m.s.some(conf)?'<i class="r"></i>':'<i class="b"></i>'):(hasA?'<i class="w"></i>':(covHas(d)?'<i class="g"></i>':''));
     n.el.classList.toggle('sunday',dt.getDay()===0||!!holidayName(d));
     n.el.classList.toggle('today',d===todayStr());
   }
@@ -3929,14 +4090,16 @@ function pdfGeometry(opList,OPS){
       var acts=(e.crew&&e.crew.length?'<button type="button" class="sqb" data-sq="'+e.id+'">Squadra</button>':'')+(e.evento?'<button type="button" class="evb" data-ev="'+e.id+'">Evento</button>':'')+schedaBtn(e);
       h+='<div class="rw'+(isP?' plan':'')+'"><button class="row" data-id="'+e.id+'"><span class="t num">'+e.start+' – '+(e.end||'…')+(e.sala?' <em class="sl">'+esc(e.sala)+'</em>':'')+(other.length?'<small>'+esc(other.join(' · '))+'</small>':'')+sub.join('')+'</span>'+right+'</button></div>'+((acts||isP)&&list.length>1?'<div class="acap">Turno '+e.start+' – '+(e.end||'…')+'</div>':'')+(isP?'<div class="rcf">'+confBtn(e)+'</div>':'')+(acts?'<div class="acts">'+acts+'</div>':'');
     });
+    if(m.g)h+=estRiga(m.g);
     m.a.forEach(function(a){
       h+='<div class="rw"><span class="t" style="padding:12px 16px;color:var(--acc);font-weight:700;display:block">Assenza concordata · '+esc(ABS[a.type])+(a.count&&a.min?' <small style="font-weight:600;color:var(--mute)">conteggiata '+fmt(a.min)+'</small>':'')+'</span></div>';
     });
     if(list.length&&agLink&&d>=todayStr())h+='<div class="asc">'+esc(schStato())+'</div>';
     dispList().filter(function(x){return x.date===d}).forEach(function(x){h+='<div class="dnote" style="color:var(--warn)">'+esc(dispTxt(x))+(x.note?' · '+esc(x.note):'')+'</div>'});
-    if(!list.length&&!m.a.length)h+='<div class="dn0">Nessun turno in questo giorno.</div>';
+    if(!list.length&&!m.a.length&&!m.g)h+='<div class="dn0">Nessun turno in questo giorno.</div>';
     h+=convBtn(d);
     h+='<button class="addday" data-date="'+d+'">+ Aggiungi un turno</button>';
+    if(!m.g)h+='<button class="addday addest" data-date="'+d+'">+ Extra Agorà (lavoro fuori)</button>';
     $('dwday').innerHTML=h;
   }
   function wDraw(){
@@ -4067,7 +4230,7 @@ function pdfGeometry(opList,OPS){
   var memR=memTest();
   function backupDue(){
     if(S.settings.backupRemind===false)return false;
-    if(!S.entries.length&&!(S.abs&&S.abs.length))return false;
+    if(!S.entries.length&&!(S.abs&&S.abs.length)&&!(S.est&&S.est.length))return false;
     var now=Date.now(),W=7*86400000;
     var lb=S.settings.lastBackup?new Date(S.settings.lastBackup).getTime():0;
     var ra=S.settings.remindAt?new Date(S.settings.remindAt).getTime():0;
