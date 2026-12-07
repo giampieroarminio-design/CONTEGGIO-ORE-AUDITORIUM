@@ -308,6 +308,12 @@ small.xat.ag,.xat.ag{color:var(--pos)}
 
 .ov{position:fixed;inset:0;background:rgba(10,15,20,.55);display:none;align-items:flex-end;justify-content:center;z-index:10}
 .ov.on{display:flex}
+#ovPv{z-index:30;background:var(--bg);flex-direction:column;align-items:stretch;justify-content:flex-start}
+.pvh{display:flex;gap:8px;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+.pvh b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.pvh button{min-width:46px;flex:none}
+#pvBody{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px}
+#pvBody canvas{display:block;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .sheet{background:var(--card);width:100%;max-width:560px;max-height:92%;overflow:auto;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px))}
 .sheet h2{margin:0 0 14px;font-size:19px}
 label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px;color:var(--mute)}
@@ -671,6 +677,12 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   <p class="hint" id="scHint">La scheda si apre nel lettore del telefono: da lì puoi anche scaricarla.</p>
   <div class="act"><button class="btn full" id="scClose">Chiudi</button></div>
 </div></div>
+
+<!-- Lettore PDF dentro l'app (v96) -->
+<div class="ov" id="ovPv">
+  <div class="pvh"><b id="pvTit"></b><button type="button" class="btn sm" id="pvMeno" aria-label="Rimpicciolisci">−</button><button type="button" class="btn sm" id="pvPiu" aria-label="Ingrandisci">+</button><button type="button" class="btn sm" id="pvClose">Chiudi</button></div>
+  <div id="pvBody"></div>
+</div>
 
 <!-- Evento -->
 <div class="ov" id="ovEv"><div class="sheet">
@@ -3579,17 +3591,75 @@ function pdfGeometry(opList,OPS){
     }
   }
   function schDays(d){var f=d[0].split('-'),l=d[d.length-1].split('-');return d.length===1?(+f[2])+' '+AG_MESN[+f[1]-1]:(+f[2])+(f[1]===l[1]?'':' '+AG_MESN[+f[1]-1])+' – '+(+l[2])+' '+AG_MESN[+l[1]-1]}
+  var schByte={};
   function schedaLoad(k){
     var i=docList[k],box=$('scA'+k);if(!i||!box)return;
-    function pronto(url){var w=i.conv?'la convocazione':'la scheda';box.innerHTML='<a class="btn pri sm" href="'+url+'" target="_blank" rel="noopener">Apri '+w+'</a><a class="btn sm" style="margin-top:8px" href="'+url+'" download="'+esc(i.x.name)+'">Scarica '+w+'</a>'}
+    function pronto(url){
+      var w=i.conv?'la convocazione':'la scheda';
+      /* DuckDuckGo non apre i link blob: in una nuova scheda (correzione del 6 dic): lì il PDF si legge dentro l'app e si salva con Condividi */
+      if(IS_DDG){
+        $('scHint').textContent='Si apre dentro l\'app: con «Salva o condividi» puoi salvare il PDF sul telefono.';
+        box.innerHTML='<button type="button" class="btn pri sm" data-pv="'+k+'">Apri '+w+'</button>'+
+          (pdfCanShare(i)?'<button type="button" class="btn sm" style="margin-top:8px" data-ps="'+k+'">Salva o condividi</button>':'<a class="btn sm" style="margin-top:8px" href="'+url+'" download="'+esc(i.x.name)+'">Scarica '+w+'</a>');
+        return;
+      }
+      box.innerHTML='<a class="btn pri sm" href="'+url+'" target="_blank" rel="noopener">Apri '+w+'</a><a class="btn sm" style="margin-top:8px" href="'+url+'" download="'+esc(i.x.name)+'">Scarica '+w+'</a>';
+    }
     if(schBlob[i.x.id]){pronto(schBlob[i.x.id]);return}
     box.innerHTML='<small>Scarico…</small>';
     agCall('action=get&id='+encodeURIComponent(i.x.id),90000).then(function(r){
       if(!r||!r.ok||!r.data)throw new Error('risposta');
       var bin=atob(r.data),u=new Uint8Array(bin.length);for(var q=0;q<bin.length;q++)u[q]=bin.charCodeAt(q);
-      schBlob[i.x.id]=URL.createObjectURL(new Blob([u],{type:'application/pdf'}));pronto(schBlob[i.x.id]);
+      schByte[i.x.id]=u;schBlob[i.x.id]=URL.createObjectURL(new Blob([u],{type:'application/pdf'}));pronto(schBlob[i.x.id]);
     }).catch(function(){box.innerHTML='<button type="button" class="btn sm" data-sx="'+k+'">Riprova</button><small style="display:block;color:var(--warn)">Non riesco a scaricarla.</small>'});
   }
+  /* lettore interno per DuckDuckGo, che non apre i PDF: le pagine sono disegnate dall'app con la stessa libreria usata per leggere le convocazioni */
+  var IS_DDG=/DuckDuckGo|Ddg\//i.test(navigator.userAgent||'');
+  var pvDoc=null,pvZoom=1,pvGiro=0,PV_ZOOM=[1,1.6,2.5,4];
+  function pdfFile(i){try{return new File([schByte[i.x.id]],i.x.name||'documento.pdf',{type:'application/pdf'})}catch(e){return null}}
+  function pdfCanShare(i){try{var f=pdfFile(i);return !!(f&&navigator.share&&navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){return false}}
+  function pdfShare(k){
+    var i=docList[k];if(!i||!schByte[i.x.id])return;
+    navigator.share({files:[pdfFile(i)],title:i.x.name}).catch(function(err){if(err&&err.name!=='AbortError')toast('Non riesco a condividerla')});
+  }
+  function pvMsg(t){$('pvBody').innerHTML='<p class="hint" style="padding:12px">'+esc(t)+'</p>'}
+  function pvDisegna(){
+    var giro=++pvGiro,doc=pvDoc,box=$('pvBody');if(!doc)return;
+    $('pvMeno').disabled=pvZoom<=PV_ZOOM[0];$('pvPiu').disabled=pvZoom>=PV_ZOOM[PV_ZOOM.length-1];
+    var largo=Math.max(200,(box.clientWidth||360)-16);
+    box.innerHTML='';
+    function pagina(n){
+      if(giro!==pvGiro||n>doc.numPages)return;
+      return doc.getPage(n).then(function(pg){
+        if(giro!==pvGiro)return;
+        var base=pg.getViewport({scale:1}),css=largo*pvZoom/base.width,dpr=Math.min(window.devicePixelRatio||1,2),sc=css*dpr;
+        sc=Math.min(sc,Math.sqrt(12e6/(base.width*base.height)));   /* i telefoni non disegnano immagini troppo grandi */
+        var vp=pg.getViewport({scale:sc}),c=document.createElement('canvas');
+        c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);
+        c.style.width=Math.floor(base.width*css)+'px';c.style.height=Math.floor(base.height*css)+'px';
+        box.appendChild(c);
+        return pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise.then(function(){return pagina(n+1)});
+      });
+    }
+    Promise.resolve(pagina(1)).catch(function(){if(giro===pvGiro)pvMsg('Non riesco a mostrare questo PDF.')});
+  }
+  function pvChiudi(){pvGiro++;if(pvDoc&&pvDoc.destroy)pvDoc.destroy();pvDoc=null;$('pvBody').innerHTML='';$('ovPv').classList.remove('on')}
+  function pvApri(k){
+    var i=docList[k];if(!i||!schByte[i.x.id])return;
+    pvChiudi();pvZoom=1;var giro=pvGiro;
+    $('pvTit').textContent=i.x.name;$('ovPv').classList.add('on');pvMsg('Apro il PDF…');
+    loadPdfJs().then(function(lib){return lib.getDocument({data:schByte[i.x.id].slice()}).promise}).then(function(doc){
+      if(giro!==pvGiro){if(doc.destroy)doc.destroy();return}
+      pvDoc=doc;pvDisegna();
+    }).catch(function(){if(giro===pvGiro)pvMsg('Non riesco ad aprire il PDF: controlla la connessione e riprova.')});
+  }
+  $('pvClose').onclick=pvChiudi;
+  $('pvPiu').onclick=function(){var i=PV_ZOOM.indexOf(pvZoom);if(i<PV_ZOOM.length-1){pvZoom=PV_ZOOM[i+1];pvDisegna()}};
+  $('pvMeno').onclick=function(){var i=PV_ZOOM.indexOf(pvZoom);if(i>0){pvZoom=PV_ZOOM[i-1];pvDisegna()}};
+  $('scBody').addEventListener('click',function(ev){
+    var b=ev.target.closest('[data-pv]');if(b){pvApri(+b.getAttribute('data-pv'));return}
+    b=ev.target.closest('[data-ps]');if(b)pdfShare(+b.getAttribute('data-ps'));
+  });
 
   /* --- convocazione della settimana (v53): ultima versione del PDF della settimana del giorno scelto --- */
   try{var cvR=JSON.parse(localStorage.getItem(CONV_KEY)||'null');if(cvR&&Array.isArray(cvR.items)){convItems=cvR.items;convAt=cvR.at||0}}catch(e){}
@@ -3938,8 +4008,10 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=95,APP_DATE='7 dicembre 2026';
+  var APP_VERSION=98,APP_DATE='7 dicembre 2026';
   var APP_LOG=[
+    [98,'Tolta la spunta «Leggi i PDF dentro l\'app»: con DuckDuckGo funziona già da sola'],
+    [97,'DuckDuckGo: convocazioni e schede si aprono da sole dentro l\'app, con «Salva o condividi»'],
     [95,'Riepilogo del mese: spuntando «Mostra i compensi» compare il totale lordo pattuito per gli extra (promemoria, spento di partenza)'],
     [94,'Extra Agorà: i lavori fuori dall\'Auditorium valgono 8 ore al giorno nel monte ore, con compenso e nota; vanno nei calendari e in una riga a parte del report'],
     [93,'Extra Auditorium: i turni pagati dal cliente si segnano e di partenza non entrano nel monte ore; compenso e nota nel rendiconto extra; riga EXTRA AUD. nel report'],
