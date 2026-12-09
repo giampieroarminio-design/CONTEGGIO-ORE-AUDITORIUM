@@ -118,6 +118,9 @@ details{margin-top:16px}summary{cursor:pointer;font-weight:600;color:var(--mute)
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 12px;background:var(--track);padding:4px;border-radius:14px}
 .tabs button{line-height:1.15;padding:0 3px;min-height:44px;border:0;border-radius:11px;background:none;font-weight:700;color:var(--mute);font-size:13px}
 .tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.tabs button{position:relative}
+.bdg{position:absolute;top:1px;right:2px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#d32f2f;color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center;box-sizing:border-box}
+.bdg[hidden]{display:none}
 .tabs button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .seg.wrap{flex-wrap:wrap}
 .vst{margin-top:14px}
@@ -325,6 +328,9 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
 .hint{font-size:13px;color:var(--mute);margin:6px 0 0}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:90%}
 .toast.on{opacity:1}
+.dam{position:fixed;left:12px;right:12px;bottom:90px;margin:0 auto;max-width:420px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:600;font-size:14px;display:none;align-items:center;justify-content:space-between;gap:12px;z-index:21}
+.dam.on{display:flex}
+.dam button{background:none;border:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;padding:8px 4px;min-height:40px}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 </style>
 </head>
@@ -341,7 +347,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
 
   <div id="stBanner" role="alert" style="display:none"></div>
   <div class="tabs" role="tablist">
-    <button id="tabT" role="tab" aria-selected="true" class="on">Turni</button>
+    <button id="tabT" role="tab" aria-selected="true" class="on">Turni<span class="bdg" id="bdgT" hidden></span></button>
     <button id="tabV" role="tab" aria-selected="false">Prolunga / Anticipo</button>
     <button id="tabA" role="tab" aria-selected="false">Assenze</button>
     <button id="tabC" role="tab" aria-selected="false">Cambio turno</button>
@@ -700,6 +706,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
 </div></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="dam" id="daMsg" role="status"><span id="daTxt"></span><button type="button" id="daVedi">Vedi</button></div>
 
 <script>
 (function(){
@@ -768,14 +775,41 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   }
   /* v92: con una prolunga inserita (fine più tardi o inizio prima del previsto) non si aspetta la fine dell'orario allungato: basta che il turno sia cominciato */
   function prolungato(e){return !!(e.ps&&e.pe&&e.start&&e.end)&&(diffMin(e.end,e.pe)>0||diffMin(e.start,e.ps)<0)}
-  function confermabile(e){return finito(e)||(prolungato(e)&&Date.now()>=new Date(e.date+'T'+e.start+':00').getTime())}
-  function confTxt(e){var f=e.end||e.pe;return confermabile(e)?'Conferma':'Conferma a fine turno'+(f?' ('+f+')':'')}
+  /* v99: si può confermare dal momento in cui il turno comincia (stesso giorno, anche se finisci prima); senza un orario di fine resta valida la regola di prima */
+  function iniziato(e){var s=e.start||e.ps;return !!s&&!!(e.end||e.pe)&&Date.now()>=new Date(e.date+'T'+s+':00').getTime()}
+  function confermabile(e){return finito(e)||iniziato(e)||(prolungato(e)&&Date.now()>=new Date(e.date+'T'+e.start+':00').getTime())}
+  function confTxt(e){var s=e.start||e.ps;return confermabile(e)?'Conferma':'Conferma dalle '+(s||'inizio turno')}
   function confBtn(e){return '<button type="button" class="okb" data-ok="'+e.id+'"'+(confermabile(e)?'':' disabled')+'>'+confTxt(e)+'</button>'}
   function confTick(){
     [].forEach.call(document.querySelectorAll('.okb'),function(b){
       var id=b.getAttribute('data-ok'),e=S.entries.find(function(q){return q.id===id});
       if(e){b.disabled=!confermabile(e);b.textContent=confTxt(e)}
     });
+    daBadge();
+  }
+  /* v100: turni passati (orario finito) ancora da confermare: numerino sulla scheda Turni e, una volta al giorno, un messaggio breve con «Vedi» */
+  function daList(){
+    return S.entries.filter(function(e){return e.confirmed===false&&finito(e)}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:((a.start||'')<(b.start||'')?-1:1)});
+  }
+  function daBadge(){
+    var b=$('bdgT');if(!b)return;
+    var n=daList().length;
+    b.hidden=!n;b.textContent=n>99?'99+':String(n);
+    $('tabT').setAttribute('aria-label',n?'Turni, '+(n===1?'1 turno passato da confermare':n+' turni passati da confermare'):'Turni');
+    if(!n)daHide();
+  }
+  function daHide(){var m=$('daMsg');if(m)m.classList.remove('on');clearTimeout(daHide._t)}
+  function daVai(){
+    var l=daList();daHide();if(!l.length)return;
+    var d=l[0].date;view=mkey(d);showTab('T');render();try{wGoto(d,true)}catch(e){}
+    window.scrollTo(0,0);
+  }
+  function daAvvisa(){
+    var l=daList(),t=todayStr();
+    if(!l.length||S.settings.daAvv===t)return;
+    S.settings.daAvv=t;save();
+    $('daTxt').textContent=l.length===1?'Hai 1 turno passato da confermare':'Hai '+l.length+' turni passati da confermare';
+    $('daMsg').classList.add('on');clearTimeout(daHide._t);daHide._t=setTimeout(daHide,8000);
   }
   /* turno previsto che hai ritoccato tu: una nuova convocazione non lo sostituisce da sola */
   function mio(e){return !!(e.cm||e.vx||!e.end||e.note||e.xa)}
@@ -881,6 +915,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
 
   function render(){
     renderMain();if(tab==='V')renderV();if(tab==='A')renderA();if(tab==='C')renderC();
+    daBadge();
     /* se la ruota ha un intoppo nel disegno, il riquadro sotto l'orologio si aggiorna comunque (prima restava vecchio fino al refresh) */
     try{wRefresh()}catch(e){try{wBuild();wInfo()}catch(e2){}}
   }
@@ -955,7 +990,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     var pl=$('ePlan');
     if(e.ps){pl.style.display='';pl.textContent='Da convocazione: '+e.ps+' – '+e.pe+'. Se il turno è cambiato (anche a voce, o con uno scambio) scrivi gli orari che hai fatto: resterà segnato come cambiato rispetto alla convocazione.'}
     else pl.style.display='none';
-    if(presto){pl.style.display='';pl.textContent=(e.ps?'Da convocazione: '+e.ps+' – '+e.pe+'. ':'')+'Puoi modificarlo, ma resta «previsto»: potrai confermarlo a fine turno.'}
+    if(presto){pl.style.display='';pl.textContent=(e.ps?'Da convocazione: '+e.ps+' – '+e.pe+'. ':'')+'Puoi modificarlo, ma resta «previsto»: potrai confermarlo da quando il turno comincia.'}
     $('eDate').value=e.date;buildT('eStart',false);buildT('eEnd',true);setT('eStart',e.start||'08:00');setT('eEnd',e.end||'');
     $('ePlace').value=e.place||'Auditorium';$('eNote').value=e.note||'';
     $('eSala').value=e.sala||'';
@@ -1023,7 +1058,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
       var i=S.entries.findIndex(function(x){return x.id===rec.id});
       if(i>=0)S.entries[i]=rec;else S.entries.push(rec);
       fratelli.forEach(function(e){e.xa=1;if(rec.xm)e.xm=1;else delete e.xm;if(rec.xn&&!e.xn)e.xn=rec.xn});
-      save();view=mkey(date);closeE();render();toast(presto?'Turno salvato: potrai confermarlo a fine turno':'Turno salvato');
+      save();view=mkey(date);closeE();render();toast(presto?'Turno salvato: potrai confermarlo da quando comincia':'Turno salvato');
     }
     var old=cur.id?S.entries.find(function(x){return x.id===cur.id}):null;
     var ab=absOn(date);
@@ -1054,7 +1089,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     var ok=ev.target.closest('.okb');
     if(ok){
       var id=ok.getAttribute('data-ok'),x=S.entries.find(function(q){return q.id===id});
-      if(x&&!confermabile(x)){confTick();toast('Potrai confermarlo a fine turno');return}
+      if(x&&!confermabile(x)){confTick();toast('Potrai confermarlo da quando il turno comincia');return}
       if(x){x.confirmed=true;save();render();toast('Turno confermato')}
       return;
     }
@@ -2556,7 +2591,7 @@ function pdfGeometry(opList,OPS){
         h+='<div class="vres">Ore effettive: <b class="num">'+fmt(nd)+'</b> · '+(dd===0?'come previsto':'<b class="num '+(dd>0?'vorg':'vneg')+'">'+fmtS(dd)+'</b> rispetto al previsto')+'</div>';
       }
       h+='<label for="vNote">Motivo (facoltativo)</label><input type="text" id="vNote" value="'+esc(vSel.note)+'" placeholder="es. fine montaggio, cambio palco">';
-      if(!conf(e))h+=confermabile({date:e.date,start:ns,end:ne,ps:b[0],pe:b[1]})?'<label class="chk"><input type="checkbox" id="vConf"'+(vSel.conf?' checked':'')+'> Segna anche il turno come confermato</label>':'<p class="hint">Il turno resta previsto: potrai confermarlo a fine turno.</p>';
+      if(!conf(e))h+=confermabile({date:e.date,start:ns,end:ne,ps:b[0],pe:b[1]})?'<label class="chk"><input type="checkbox" id="vConf"'+(vSel.conf?' checked':'')+'> Segna anche il turno come confermato</label>':'<p class="hint">Il turno resta previsto: potrai confermarlo da quando il turno comincia.</p>';
       h+='<div class="act"><button type="button" class="btn" data-act="reset">Torna al previsto</button><button type="button" class="btn pri" data-act="save">Salva variazione</button></div>';
     }
     $('vForm').innerHTML=segCard()+h;
@@ -3117,7 +3152,8 @@ function pdfGeometry(opList,OPS){
     if(t==='A')renderA();
     if(t==='C')renderC();
   }
-  $('tabT').onclick=function(){showTab('T')};
+  $('tabT').onclick=function(ev){if(ev&&ev.target&&ev.target.closest&&ev.target.closest('.bdg')){daVai();return}showTab('T')};
+  $('daVedi').onclick=daVai;
   $('tabV').onclick=function(){showTab('V')};
   $('tabA').onclick=function(){showTab('A')};
   $('tabC').onclick=function(){showTab('C')};
@@ -4008,8 +4044,10 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=98,APP_DATE='7 dicembre 2026';
+  var APP_VERSION=100,APP_DATE='9 dicembre 2026';
   var APP_LOG=[
+    [100,'Promemoria dei turni passati non confermati: numerino rosso sulla scheda Turni e, una volta al giorno, un messaggio breve con «Vedi» che porta al turno più vecchio'],
+    [99,'Conferma del turno: si può fare dal momento in cui comincia (lo stesso giorno), senza aspettare la fine dell\'orario previsto'],
     [98,'Tolta la spunta «Leggi i PDF dentro l\'app»: con DuckDuckGo funziona già da sola'],
     [97,'DuckDuckGo: convocazioni e schede si aprono da sole dentro l\'app, con «Salva o condividi»'],
     [95,'Riepilogo del mese: spuntando «Mostra i compensi» compare il totale lordo pattuito per gli extra (promemoria, spento di partenza)'],
@@ -4407,7 +4445,7 @@ function pdfGeometry(opList,OPS){
   /* app riaperta dopo ore senza ricaricare la pagina: i controlli automatici (3 ore) ripartono */
   setInterval(confTick,30000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)confTick();if(!document.hidden&&agLink){repPop();agAuto().then(schAuto)}});
-  render();showBanner();agInit();handleLink();setTimeout(function(){shSync();shFlush();gcQueue()},2500);
+  render();showBanner();setTimeout(daAvvisa,900);agInit();handleLink();setTimeout(function(){shSync();shFlush();gcQueue()},2500);
 })();
 </script>
 </body>
