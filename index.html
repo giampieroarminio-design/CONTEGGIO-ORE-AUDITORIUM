@@ -121,6 +121,9 @@ details{margin-top:16px}summary{cursor:pointer;font-weight:600;color:var(--mute)
 .tabs button{position:relative}
 .bdg{position:absolute;top:1px;right:2px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#d32f2f;color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center;box-sizing:border-box}
 .bdg[hidden]{display:none}
+@keyframes daFl{0%,100%{box-shadow:0 0 0 0 rgba(211,47,47,0)}30%,70%{box-shadow:0 0 0 5px rgba(211,47,47,.55)}}
+.daFl{animation:daFl 2.2s ease-in-out;border-radius:11px}
+@media (prefers-reduced-motion:reduce){.daFl{animation:none;outline:3px solid #d32f2f}}
 .tabs button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .seg.wrap{flex-wrap:wrap}
 .vst{margin-top:14px}
@@ -787,9 +790,9 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     });
     daBadge();
   }
-  /* v100: turni passati (orario finito) ancora da confermare: numerino sulla scheda Turni e, una volta al giorno, un messaggio breve con «Vedi» */
+  /* v100/v101: turni di giorni già passati (prima di oggi) ancora da confermare; i turni di oggi e quelli futuri non contano: numerino sulla scheda Turni e, una volta al giorno, un messaggio breve con «Vedi» */
   function daList(){
-    return S.entries.filter(function(e){return e.confirmed===false&&finito(e)}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:((a.start||'')<(b.start||'')?-1:1)});
+    var t=todayStr();return S.entries.filter(function(e){return e.confirmed===false&&e.date<t&&finito(e)}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:((a.start||'')<(b.start||'')?-1:1)});
   }
   function daBadge(){
     var b=$('bdgT');if(!b)return;
@@ -801,8 +804,16 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
   function daHide(){var m=$('daMsg');if(m)m.classList.remove('on');clearTimeout(daHide._t)}
   function daVai(){
     var l=daList();daHide();if(!l.length)return;
-    var d=l[0].date;view=mkey(d);showTab('T');render();try{wGoto(d,true)}catch(e){}
-    window.scrollTo(0,0);
+    var d=l[0].date,id=l[0].id;view=mkey(d);showTab('T');render();try{wGoto(d,true)}catch(e){}
+    var dt=d.slice(8,10)+'/'+d.slice(5,7);
+    toast('Turno del '+dt+' da confermare'+(l.length>1?' · ancora '+(l.length-1):''));
+    /* il tocco deve sempre farsi vedere, anche se il turno è già nel mese aperto: scorro fino al pulsante Conferma e lo evidenzio */
+    setTimeout(function(){
+      var el=document.querySelector('#dwday .okb[data-ok="'+id+'"]')||document.querySelector('#list .row[data-id="'+id+'"]');
+      if(!el){window.scrollTo(0,0);return}
+      if(el.scrollIntoView)try{el.scrollIntoView({block:'center',behavior:'smooth'})}catch(e){el.scrollIntoView()}
+      el.classList.add('daFl');setTimeout(function(){el.classList.remove('daFl')},2200);
+    },150);
   }
   function daAvvisa(){
     var l=daList(),t=todayStr();
@@ -4044,8 +4055,9 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=100,APP_DATE='9 dicembre 2026';
+  var APP_VERSION=101,APP_DATE='9 dicembre 2026';
   var APP_LOG=[
+    [101,'Il numerino conta solo i turni dei giorni già passati (non quelli di oggi). Toccando «Vedi» o il numerino l\'app scorre fino al pulsante Conferma, lo evidenzia e dice la data del turno'],
     [100,'Promemoria dei turni passati non confermati: numerino rosso sulla scheda Turni e, una volta al giorno, un messaggio breve con «Vedi» che porta al turno più vecchio'],
     [99,'Conferma del turno: si può fare dal momento in cui comincia (lo stesso giorno), senza aspettare la fine dell\'orario previsto'],
     [98,'Tolta la spunta «Leggi i PDF dentro l\'app»: con DuckDuckGo funziona già da sola'],
