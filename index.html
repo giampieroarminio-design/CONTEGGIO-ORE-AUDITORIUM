@@ -1388,7 +1388,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     (S.abs||[]).forEach(function(a){if(mkey(a.date)===k&&ABSC[a.type])abs[a.date]=ABSC[a.type]});
     for(var d=1;d<=n;d++){var x=ds(y,m,d);if(holidayName(x))fest.push(x)}
     var f=festive(k);
-    return {rep:{m:k,c:(S.settings.surname||'').trim().toUpperCase(),days:days,abs:abs,xa:Object.keys(xa).sort(),ag:estDate(k),fest:fest,tot:workedIn(k),hol:f.hol,sun:f.sun,cr:absMonth(k).cr}};
+    return {rep:{m:k,c:apoNorm((S.settings.surname||'').trim()).toUpperCase(),days:days,abs:abs,xa:Object.keys(xa).sort(),ag:estDate(k),fest:fest,tot:workedIn(k),hol:f.hol,sun:f.sun,cr:absMonth(k).cr}};
   }
   /* v87/v89: il report si manda solo dal 1° al 4 del mese successivo e con tutti i turni del mese confermati, per non mandare un file incompleto */
   var REP_FINO=4;
@@ -1493,13 +1493,18 @@ function colInfo(items,geo){
 }
 /* distanza massima fra il nome e i suoi orari IN/OUT: la prima colonna dei nomi (Tecnici luce) può stare a più di 80 punti dall'orario */
 var TOLT=100;
+/* v102: apostrofi di ogni tipo (la tastiera del telefono scrive ’ al posto di ') e cognomi come D'AMBROSI scritti anche DAMBROSI o D AMBROSI */
+function apoNorm(t){return String(t==null?'':t).replace(/[\u2018\u2019\u201B\u02BC\u2032`\u00B4]/g,"'")}
+function nomeVarianti(t){var a=apoNorm(t).toUpperCase();return [a,a.replace(/'/g,''),a.replace(/'/g,' ')]}
 function parseConvocazioni(items, surname, today, geo, forceDate){
   var ci=colInfo(items,geo),lines=ci.hy;
   var GIORNI={LUN:1,MAR:2,MER:3,GIO:4,VEN:5,SAB:6,DOM:0};
-  var sn=String(surname||'').trim().toUpperCase();
+  var sn=apoNorm(String(surname||'').trim()).toUpperCase();
   if(!sn)return {shifts:[],error:'cognome'};
   var seps=[],labels=[],names=[];
-  var re=new RegExp('(^|[^A-Z\u00C0-\u00DC])'+sn.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^A-Z\u00C0-\u00DC])','i');
+  var reOf=function(x){return new RegExp('(^|[^A-Z\u00C0-\u00DC])'+x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^A-Z\u00C0-\u00DC])','i')};
+  var res=nomeVarianti(sn).map(function(x){return x.replace(/\s+/g,' ').trim()}).filter(function(x,i,a){return x&&a.indexOf(x)===i}).map(reOf);
+  var re={test:function(t){return nomeVarianti(t).some(function(v){return res.some(function(q){return q.test(v)})})}};
   items.forEach(function(it){
     var s=String(it.s).trim();if(!s)return;
     if(it.x<ci.noteL&&/^(NO\s+)?FACCHINAGGIO\s+DI\s+PARCO/i.test(s))seps.push(it.y);
@@ -2353,7 +2358,7 @@ function pdfGeometry(opList,OPS){
     var c=parseHM($('sContract').value),o=parseHM($('sOpen').value);
     if(c==null||c<=0){toast('Ore da contratto non valide');return}
     var oldSur=(S.settings.surname||'').trim().toUpperCase();
-    S.settings.surname=$('sSur').value.trim().toUpperCase();S.settings.surnameOk=!!S.settings.surname;S.settings.lauraMail=$('sMail').value.trim();
+    S.settings.surname=apoNorm($('sSur').value).trim().toUpperCase();S.settings.surnameOk=!!S.settings.surname;S.settings.lauraMail=$('sMail').value.trim();
     S.settings.patrono=$('sPat').checked;S.settings.extra=$('sExtra').value.trim();hcache={};S.settings.crew=$('sCrew').checked;S.settings.wheel=$('sWheel').checked;wheelApply();S.settings.backupRemind=$('sRem').checked;
     S.settings.contract=c;S.settings.opening=o==null?0:o;
     var fm=$('sFromM').value,fy=$('sFromY').value;S.settings.openFrom=(fm&&fy)?fy+'-'+fm:'';
@@ -3344,7 +3349,7 @@ function pdfGeometry(opList,OPS){
   var qId=null;
   var CATN={L:'Luce',M:'Macchinisti',V:'Video'};
   function nice(n){return String(n).toLowerCase().replace(/(^|[\s'’\-.])([a-zà-ü])/g,function(m,a,b){return a+b.toUpperCase()})}
-  function isMe(n){var me=(S.settings.surname||'').trim().toUpperCase();return !!me&&String(n).trim().toUpperCase()===me}
+  function isMe(n){var me=apoNorm((S.settings.surname||'').trim()).toUpperCase();return !!me&&nomeVarianti(String(n).trim()).indexOf(me)>=0}
   var wWeeks={};
   function isImp(e){return !!(e.pdfAt||e.crew||e.evento||e.others||(e.ps&&e.confirmed===false))}
   function wWeeksBuild(){
@@ -4062,6 +4067,7 @@ function pdfGeometry(opList,OPS){
   })();
   var APP_VERSION=102,APP_DATE='28 dicembre 2026';
   var APP_LOG=[
+    [102,'Cognomi con apostrofo (D\'AMBROSI): l\'app riconosce anche ’ della tastiera del telefono, DAMBROSI e D AMBROSI'],
     [102,'Convocazioni a cavallo d\'anno: letto anche il nome con l\'anno in tutte e due le date (es. «28 dic 2026-3 gen 2027»), così il tasto Convocazione la trova'],
     [101,'Il numerino conta solo i turni dei giorni già passati (non quelli di oggi). Toccando «Vedi» o il numerino l\'app scorre fino al pulsante Conferma, lo evidenzia e dice la data del turno'],
     [100,'Promemoria dei turni passati non confermati: numerino rosso sulla scheda Turni e, una volta al giorno, un messaggio breve con «Vedi» che porta al turno più vecchio'],
