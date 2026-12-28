@@ -3754,6 +3754,11 @@ function pdfGeometry(opList,OPS){
     var n=String(name||'').replace(/\.pdf$/i,'').replace(/[–—]/g,'-').replace(/_/g,' ').replace(/\s+/g,' ').trim();
     var vm=n.match(/^(\d+)[.\s]/),ver=vm?+vm[1]:0,y,m1,m2,d1,d2,m;
     function mm(w){return AG_MES[String(w).slice(0,3).toLowerCase()]}
+    /* v102: settimana a cavallo d'anno scritta con l'anno in tutte e due le date, es. «28 dic 2026-3 gen 2027» */
+    if((m=n.match(/(\d{1,2}) ([a-z]{3,10}) (\d{4}) ?- ?(\d{1,2}) ([a-z]{3,10}) (\d{4})/i))&&mm(m[2])!==undefined&&mm(m[5])!==undefined){
+      var f2=ds(+m[3],mm(m[2])+1,+m[1]),t2=ds(+m[6],mm(m[5])+1,+m[4]);
+      return t2<f2?{ver:ver,from:null,to:null}:{ver:ver,from:f2,to:t2};
+    }
     if((m=n.match(/(\d{1,2}) ([a-z]{3,10}) ?- ?(\d{1,2}) ([a-z]{3,10}) (\d{4})/i))&&mm(m[2])!==undefined&&mm(m[4])!==undefined){d1=+m[1];m1=mm(m[2]);d2=+m[3];m2=mm(m[4]);y=+m[5]}
     else if((m=n.match(/(\d{1,2}) ?- ?(\d{1,2}) ([a-z]{3,10}) ?- ?([a-z]{3,10}) (\d{4})/i))&&mm(m[3])!==undefined&&mm(m[4])!==undefined){d1=+m[1];d2=+m[2];m1=mm(m[3]);m2=mm(m[4]);y=+m[5]}
     else if((m=n.match(/(\d{1,2}) ?- ?(\d{1,2}) ([a-z]{3,10}) (\d{4})/i))&&mm(m[3])!==undefined){d1=+m[1];d2=+m[2];m1=m2=mm(m[3]);y=+m[4]}
@@ -4055,8 +4060,9 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=101,APP_DATE='9 dicembre 2026';
+  var APP_VERSION=102,APP_DATE='28 dicembre 2026';
   var APP_LOG=[
+    [102,'Convocazioni a cavallo d\'anno: letto anche il nome con l\'anno in tutte e due le date (es. «28 dic 2026-3 gen 2027»), così il tasto Convocazione la trova'],
     [101,'Il numerino conta solo i turni dei giorni già passati (non quelli di oggi). Toccando «Vedi» o il numerino l\'app scorre fino al pulsante Conferma, lo evidenzia e dice la data del turno'],
     [100,'Promemoria dei turni passati non confermati: numerino rosso sulla scheda Turni e, una volta al giorno, un messaggio breve con «Vedi» che porta al turno più vecchio'],
     [99,'Conferma del turno: si può fare dal momento in cui comincia (lo stesso giorno), senza aspettare la fine dell\'orario previsto'],
