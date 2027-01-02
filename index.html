@@ -314,6 +314,9 @@ small.xat.ag,.xat.ag{color:var(--pos)}
 
 .ov{position:fixed;inset:0;background:rgba(10,15,20,.55);display:none;align-items:flex-end;justify-content:center;z-index:10}
 .ov.on{display:flex}
+.ov.rosso .sheet{border:3px solid var(--neg)}
+.ov.rosso h2,.hint.reprosso{color:var(--neg);font-weight:700}
+.ov.rosso .btn.pri{background:var(--neg);border-color:var(--neg);color:var(--accInk)}
 #ovPv{z-index:30;background:var(--bg);flex-direction:column;align-items:stretch;justify-content:flex-start}
 .pvh{display:flex;gap:8px;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;border-bottom:1px solid var(--line);background:var(--card)}
 .pvh b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
@@ -1404,17 +1407,28 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     if(mkey(oggi)<=k)return {ok:false,msg:'Il report di '+nome+' si potrà mandare a mese finito, '+quando+'.'};
     if(mkey(oggi)!==nx||+oggi.slice(8,10)>REP_FINO)return {ok:false,scaduto:true,msg:'Il termine per mandare il report di '+nome+' è scaduto: si poteva '+quando+'.'};
     var l=repDaFare(k);
-    if(l.length)return {ok:false,msg:'Report non ancora inviabile: '+(l.length===1?'c\'è 1 turno':'ci sono '+l.length+' turni')+' da sistemare ('+repElenco(l)+'). Confermali, oppure eliminali se non li hai fatti.'};
+    /* v103: dal 1° al 4 il pulsante è sempre acceso; con turni da sistemare si avvisa e si chiede prima di mandare */
+    if(l.length)return {ok:true,daFare:l,msg:'Attenzione: '+(l.length===1?'c\'è 1 turno':'ci sono '+l.length+' turni')+' da sistemare ('+repElenco(l)+'). Confermali, oppure eliminali se non li hai fatti: finché non lo fai non entrano nel report.'};
     var g=repSent(k);
     if(g)return {ok:true,msg:'Report già mandato il '+g.slice(8,10)+'/'+g.slice(5,7)+'. Se hai corretto qualcosa puoi rimandarlo entro il '+REP_FINO+'.'};
     return {ok:true,msg:'Turni tutti confermati: puoi mandare il report entro il '+REP_FINO+' '+monthLabel(nx).toLowerCase()+'.'};
   }
+  /* dal 1° al 4 il pulsante vale per il mese appena finito, qualunque mese si stia guardando */
+  function repInTempo(){return +todayStr().slice(8,10)<=REP_FINO}
+  function repTarget(){return repInTempo()?repPrev(mkey(todayStr())):view}
   function repUi(){
-    var c=repCheck(view),b=$('rRep');
-    b.disabled=!c.ok;b.style.opacity=c.ok?'':'.5';$('rRepInfo').textContent=c.msg;
+    var k=repTarget(),c=repCheck(k),b=$('rRep'),info=$('rRepInfo'),rosso=+todayStr().slice(8,10)===REP_FINO&&repInTempo()&&!repSent(k);
+    b.disabled=!c.ok;b.style.opacity=c.ok?'':'.5';
+    b.textContent=repInTempo()?'Manda il report di '+monthLabel(k).toLowerCase()+' al Drive':'Manda il report del mese al Drive';
+    info.textContent=(rosso?'Ultimo giorno per mandare il report. ':'')+c.msg;info.classList.toggle('reprosso',rosso);
   }
-  function repSend(k){
+  function repSend(k,forza){
     var ck=repCheck(k);if(!ck.ok){toast(ck.msg);return}
+    if(ck.daFare&&!forza){
+      askConfirm({title:'Turni da sistemare',body:'<p>Nel report di '+esc(monthLabel(k).toLowerCase())+' <b>non entrano</b>: '+esc(repElenco(ck.daFare))+'.</p><p>Lo mandi lo stesso? Dopo averli sistemati puoi rimandarlo entro il '+REP_FINO+'.</p>',
+        yes:'Manda comunque',no:'Non ancora',mid:'Vai ai turni',onYes:function(){repSend(k,true)},onMid:function(){$('ovR').classList.remove('on');view=k;showTab('T');render()}});
+      return;
+    }
     if(!(S.settings.surname||'').trim()){toast('Scrivi prima il tuo cognome nelle impostazioni');return}
     if(!agLink){toast('Questa app non ha l\'indirizzo dello script della casella');return}
     var r=repData(k);
@@ -1428,7 +1442,7 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
       toast('Report di '+monthLabel(k)+' mandato ('+fmt(r.rep.tot+r.rep.ag.length*EST_MIN)+' ore)');
     }).catch(function(e){toast(e&&e.message==='vecchio'?'Ore mandate, ma senza le righe degli extra: lo script va aggiornato (Nuova versione), poi rimanda il report':e&&e.message==='risposta'?'Lo script non ha scritto il report: va aggiornato (Nuova versione)':'Report non mandato: nessuna risposta dallo script. Riprova')});
   }
-  $('rRep').onclick=function(){repUi();repSend(view)};
+  $('rRep').onclick=function(){repUi();repSend(repTarget())};
   /* v89: dal 1° al 4 l'app ricorda di mandare il report del mese appena finito, a ogni apertura, finché non è stato mandato */
   var rpMese='';
   function repPop(){
@@ -1439,7 +1453,9 @@ textarea{min-height:96px;resize:vertical;font-size:13px}
     if(!haDati||document.querySelector('.ov.on'))return;
     var l=repDaFare(k),nome=monthLabel(k).toLowerCase();
     rpMese=k;
-    $('rpTitle').textContent='Manda il report di '+nome;
+    var ultimo=+oggi.slice(8,10)===REP_FINO;
+    $('ovRp').classList.toggle('rosso',ultimo);
+    $('rpTitle').textContent=(ultimo?'Ultimo giorno: manda':'Manda')+' il report di '+nome;
     $('rpBody').innerHTML='<p>Il mese è finito: il report delle ore va mandato <b>entro il '+REP_FINO+' '+esc(monthLabel(mkey(oggi)).toLowerCase())+'</b>.</p>'+
       (l.length?'<p>Prima '+(l.length===1?'c\'è 1 turno':'ci sono '+l.length+' turni')+' da sistemare: '+esc(repElenco(l))+'. Confermali, oppure eliminali se non li hai fatti.</p>':'<p>I turni del mese sono tutti confermati.</p>');
     $('rpGo').textContent=l.length?'Vai ai turni':'Invia il report';
@@ -4065,8 +4081,9 @@ function pdfGeometry(opList,OPS){
     fm.innerHTML='<option value="">—</option>'+M.map(function(n,i){return '<option value="'+pad(i+1)+'">'+n+'</option>'}).join('');
     var h='';for(var y=y0-2;y<=y0+2;y++)h+='<option value="'+y+'">'+y+'</option>';fy.innerHTML=h;
   })();
-  var APP_VERSION=102,APP_DATE='28 dicembre 2026';
+  var APP_VERSION=103,APP_DATE='2 gennaio 2027';
   var APP_LOG=[
+    [103,'Report mensile: dal 1° al 4 il pulsante è sempre attivo e manda il mese appena finito (se ci sono turni da sistemare avvisa prima); il 4 il promemoria è in rosso'],
     [102,'Cognomi con apostrofo (D\'AMBROSI): l\'app riconosce anche ’ della tastiera del telefono, DAMBROSI e D AMBROSI'],
     [102,'Convocazioni a cavallo d\'anno: letto anche il nome con l\'anno in tutte e due le date (es. «28 dic 2026-3 gen 2027»), così il tasto Convocazione la trova'],
     [101,'Il numerino conta solo i turni dei giorni già passati (non quelli di oggi). Toccando «Vedi» o il numerino l\'app scorre fino al pulsante Conferma, lo evidenzia e dice la data del turno'],
